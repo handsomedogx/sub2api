@@ -40,11 +40,12 @@ func TestProfitOperationsHTTPIndependentScopesAndSafeFailure(t *testing.T) {
 	h := NewChannelHandler(service.NewChannelService(repo, nil, nil, nil, nil), nil, nil)
 	r := gin.New()
 	r.GET("/upstream", h.ProfitOperations)
-	path := "/upstream?from=2026-10-01T00:00:00Z&until=2026-10-02T00:00:00Z&account_id=42&dimension=model&model_scope=upstream&sort=estimated_profit&direction=asc"
+	path := "/upstream?refresh_report=1&from=2026-10-01T00:00:00Z&until=2026-10-02T00:00:00Z&account_id=42&dimension=model&model_scope=upstream&sort=estimated_profit&direction=asc"
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 	require.Equal(t, 200, w.Code)
 	require.Equal(t, int64(42), repo.filter.AccountID)
+	require.Equal(t, "user", repo.filter.Source)
 	require.Equal(t, "model", repo.filter.Dimension)
 	require.Contains(t, w.Body.String(), `"requests":2`)
 	repo.err = errors.New("sensitive raw SQL credentials token")
@@ -62,4 +63,19 @@ func TestProfitOperationsHTTPIndependentScopesAndSafeFailure(t *testing.T) {
 	require.NotContains(t, w.Body.String(), "sensitive")
 	require.NotContains(t, w.Body.String(), `"requests":0`)
 	require.NotContains(t, w.Body.String(), `"summary"`, "timeouts cannot return a partial financial snapshot")
+}
+
+func TestProfitOperationsInternalSourcesBypassAggregateCache(t *testing.T) {
+	repo := &profitHTTPRepo{}
+	h := NewChannelHandler(service.NewChannelService(repo, nil, nil, nil, nil), nil, nil)
+	r := gin.New()
+	r.GET("/upstream", h.ProfitOperations)
+	base := "/upstream?from=2026-10-01T00:00:00Z&until=2026-10-02T00:00:00Z&source=internal"
+	for _, page := range []int{1, 2} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", fmt.Sprintf("%s&page=%d", base, page), nil))
+		require.Equal(t, 200, w.Code)
+		require.Equal(t, "internal", repo.filter.Source)
+		require.Equal(t, page, repo.filter.Page, "detail pages must reach the repository independently")
+	}
 }

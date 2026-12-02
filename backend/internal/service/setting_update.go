@@ -269,6 +269,12 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeySMTPFrom] = settings.SMTPFrom
 	updates[SettingKeySMTPFromName] = settings.SMTPFromName
 	updates[SettingKeySMTPUseTLS] = strconv.FormatBool(settings.SMTPUseTLS)
+	if settings.EmailProvider != "" {
+		updates[SettingKeyEmailProvider] = normalizeEmailProvider(settings.EmailProvider)
+	}
+	if settings.ResendAPIKeyEncrypted != "" {
+		updates[SettingKeyResendAPIKey] = settings.ResendAPIKeyEncrypted
+	}
 
 	// Cloudflare Turnstile 设置（只有非空才更新密钥）
 	updates[SettingKeyTurnstileEnabled] = strconv.FormatBool(settings.TurnstileEnabled)
@@ -522,11 +528,26 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 
 	// Subscription feature switch
 	updates[SettingKeySubscriptionEnabled] = strconv.FormatBool(settings.SubscriptionEnabled)
+	updates[SettingKeyAPIKeyMultiGroupEnabled] = strconv.FormatBool(settings.APIKeyMultiGroupEnabled)
 
 	// Model plaza feature switches + description
 	updates[SettingKeyModelPlazaEnabled] = strconv.FormatBool(settings.ModelPlazaEnabled)
 	updates[SettingKeyModelPlazaRequireAuth] = strconv.FormatBool(settings.ModelPlazaRequireAuth)
 	updates[SettingKeyModelPlazaDescription] = settings.ModelPlazaDescription
+	if settings.ModelPlazaUSDToCNYRate == 0 {
+		settings.ModelPlazaUSDToCNYRate = defaultModelPlazaUSDToCNYRate
+	}
+	if settings.ModelPlazaUSDToCNYRate < 0 || math.IsNaN(settings.ModelPlazaUSDToCNYRate) || math.IsInf(settings.ModelPlazaUSDToCNYRate, 0) {
+		return nil, infraerrors.BadRequest("INVALID_MODEL_PLAZA_DISPLAY_RATE", "model plaza USD to CNY display rate must be finite and positive")
+	}
+	plazaCurrency, err := NormalizeModelPlazaCurrency(settings.ModelPlazaCurrency)
+	if err != nil {
+		return nil, infraerrors.BadRequest("INVALID_MODEL_PLAZA_CURRENCY", err.Error())
+	}
+	settings.ModelPlazaCurrency = plazaCurrency
+	plazaCurrencyJSON, _ := json.Marshal(plazaCurrency)
+	updates[SettingKeyModelPlazaCurrency] = string(plazaCurrencyJSON)
+	updates[SettingKeyModelPlazaUSDToCNYRate] = strconv.FormatFloat(settings.ModelPlazaUSDToCNYRate, 'f', -1, 64)
 	updates[SettingKeyPluginManagementEnabled] = strconv.FormatBool(settings.PluginManagementEnabled)
 
 	// Support tickets switch + form config
@@ -702,6 +723,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 		updates[SettingKeyAccountSchedulingThresholds] = string(blob)
 	}
 
+	updates[SettingKeyErrorRequestsBalanceMode] = NormalizeErrorRequestsBalanceMode(settings.ErrorRequestsBalanceMode)
 	updates[SettingKeyAllowUserViewErrorRequests] = strconv.FormatBool(settings.AllowUserViewErrorRequests)
 	updates[SettingKeyUsageShowLongContextBadge] = strconv.FormatBool(settings.UsageShowLongContextBadge)
 	updates[SettingKeyUsageShowCacheRate] = strconv.FormatBool(settings.UsageShowCacheRate)

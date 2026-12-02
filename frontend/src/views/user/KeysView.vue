@@ -174,7 +174,7 @@
             <div class="key-group-cell group/dropdown relative">
               <button
                 :ref="(el) => setGroupButtonRef(row.id, el)"
-                @click="(row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)"
+                @click="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)"
                 class="key-group-control -mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 dark:hover:bg-dark-700"
                 :title="t('keys.clickToChangeGroup')"
               >
@@ -195,7 +195,7 @@
                 <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{
                   t('keys.noGroup')
                 }}</span>
-                <span v-if="(row.group_ids?.length ?? 0) > 1" class="key-group-hint text-xs text-primary-600">{{ t('keys.multiGroupCount', { count: row.group_ids.length }) }}</span>
+                <span v-if="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1" class="key-group-hint text-xs text-primary-600">{{ t('keys.multiGroupCount', { count: row.group_ids.length }) }}</span>
                 <span v-else class="key-group-hint text-xs text-gray-500 dark:text-gray-400">{{ t('keys.selectGroup') }}</span>
                 <svg
                   class="h-3.5 w-3.5 text-gray-400 opacity-60 transition-opacity group-hover/dropdown:opacity-100"
@@ -463,8 +463,9 @@
               <button
                 v-if="isCodexQuickConfigPlatform(row.group?.platform)"
                 @click="openCodexQuickConfigModal(row)"
+                :disabled="row.group?.platform === 'openai' && publicSettingsLoading"
                 data-testid="quick-config-button"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600 dark:hover:bg-primary-900/20 dark:hover:text-primary-400"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600 disabled:opacity-50 dark:hover:bg-primary-900/20 dark:hover:text-primary-400"
                 :title="t('keys.quickConfigure')"
               >
                 <Icon name="download" size="sm" />
@@ -473,7 +474,9 @@
               <!-- Use Key Button -->
               <button
                 @click="openUseKeyModal(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
+                :disabled="row.group?.platform === 'openai' && publicSettingsLoading"
+                data-testid="use-key-button"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 disabled:opacity-50 dark:hover:bg-green-900/20 dark:hover:text-green-400"
               >
                 <Icon name="terminal" size="sm" />
                 <span class="text-xs">{{ t('keys.useKey') }}</span>
@@ -482,7 +485,9 @@
               <button
                 v-if="!publicSettings?.hide_ccs_import_button"
                 @click="importToCcswitch(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
+                :disabled="row.group?.platform === 'openai' && publicSettingsLoading"
+                data-testid="ccswitch-import-button"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
                 <Icon name="upload" size="sm" />
                 <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
@@ -627,6 +632,7 @@
           <Select
             :key="showEditModal ? 'edit' : createProvider"
             id="key-form-group"
+            match-trigger-width
             :aria-label="t('keys.groupLabel')"
             v-model="formData.group_id"
             :options="formGroupOptions"
@@ -667,7 +673,7 @@
               />
             </template>
           </Select>
-          <fieldset class="mt-3 space-y-2" data-testid="key-additional-groups">
+          <fieldset v-if="!publicSettingsLoading && multiGroupEnabled" class="mt-3 space-y-2" data-testid="key-additional-groups">
             <legend class="input-label">{{ t('keys.additionalGroups') }}</legend>
             <p class="input-hint">{{ t('keys.multiGroupHint') }}</p>
             <div class="max-h-48 space-y-2 overflow-y-auto">
@@ -680,6 +686,7 @@
               </label>
             </div>
           </fieldset>
+          <p v-if="!multiGroupEnabled" class="input-hint" data-testid="key-single-group-hint">{{ t('keys.singleGroupHint') }}</p>
         </div>
 
         <!-- Custom Key Section (only for create) -->
@@ -1221,6 +1228,7 @@
       :show="showUseKeyModal"
       :api-key="selectedKey?.key || ''"
       :base-url="publicSettings?.api_base_url || ''"
+      :site-name="publicSettings?.site_name"
       :platform="selectedKey?.group?.platform || null"
       :allow-messages-dispatch="selectedKey?.group?.allow_messages_dispatch || false"
       @close="closeUseKeyModal"
@@ -1230,6 +1238,7 @@
       :show="showCodexQuickConfigModal"
       :api-key="selectedKey?.key || ''"
       :base-url="publicSettings?.api_base_url || ''"
+      :site-name="publicSettings?.site_name"
       :platform="selectedCodexQuickConfigPlatform"
       @close="closeCodexQuickConfigModal"
     />
@@ -1397,7 +1406,7 @@ import {
   buildCcSwitchImportDeeplink,
   type CcSwitchClientType
 } from '@/utils/ccswitchImport'
-import { isCodexQuickConfigPlatform } from '@/utils/codexQuickConfig'
+import { isCodexQuickConfigPlatform, resolveSiteProviderName } from '@/utils/codexQuickConfig'
 import { buildMagpieImportLink } from '@/utils/magpieImport'
 
 // Helper to format date for datetime-local input
@@ -1691,6 +1700,7 @@ const selectedCodexQuickConfigPlatform = computed(() => {
 const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
+const multiGroupEnabled = computed(() => publicSettings.value?.api_key_multi_group_enabled !== false)
 const publicSettingsLoading = ref(true)
 const dropdownRef = ref<HTMLElement | null>(null)
 const columnDropdownRef = ref<HTMLElement | null>(null)
@@ -2143,7 +2153,7 @@ const changeGroup = async (key: ApiKey, newGroupId: number | null) => {
   if (key.group_id === newGroupId) return
 
   try {
-    await keysAPI.update(key.id, { group_id: newGroupId, group_ids: newGroupId === null ? [] : [newGroupId] })
+    await keysAPI.update(key.id, { group_id: newGroupId, ...(multiGroupEnabled.value ? { group_ids: newGroupId === null ? [] : [newGroupId] } : {}) })
     appStore.showSuccess(t('keys.groupChangedSuccess'))
     loadApiKeys()
   } catch (error) {
@@ -2236,7 +2246,7 @@ const handleSubmit = async () => {
         name: formData.value.name,
         concurrency_limit: concurrencyLimit,
         group_id: formData.value.group_id,
-        group_ids: selectedFormGroupIDs(),
+        ...(multiGroupEnabled.value ? { group_ids: selectedFormGroupIDs() } : {}),
         ip_whitelist: ipWhitelist,
         ip_blacklist: ipBlacklist,
         quota: quota,
@@ -2262,7 +2272,7 @@ const handleSubmit = async () => {
         expiresInDays,
         rateLimitData,
         concurrencyLimit,
-        selectedFormGroupIDs()
+        multiGroupEnabled.value ? selectedFormGroupIDs() : undefined
       )
       appStore.showSuccess(t('keys.keyCreatedSuccess'))
       // Only advance tour if active, on submit step, and creation succeeded
@@ -2440,7 +2450,10 @@ const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
   const platform = row.group?.platform || 'anthropic'
 
   const usageScript = CC_SWITCH_USAGE_SCRIPT
-  const providerName = (publicSettings.value?.site_name || 'sub2api').trim() || 'sub2api'
+  const siteName = publicSettings.value?.site_name
+  const providerName = platform === 'openai'
+    ? resolveSiteProviderName(siteName)
+    : siteName?.trim() || 'sub2api'
   const deeplink = buildCcSwitchImportDeeplink({
     baseUrl,
     platform,

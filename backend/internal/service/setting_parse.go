@@ -231,12 +231,14 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyPelicanShowcaseEnabled: "false",
 
 		// Subscription feature (default enabled; opt-out)
-		SettingKeySubscriptionEnabled: "true",
+		SettingKeySubscriptionEnabled:     "true",
+		SettingKeyAPIKeyMultiGroupEnabled: "true",
 
 		// Model plaza feature (default disabled; opt-in, public unless require_auth)
 		SettingKeyModelPlazaEnabled:       "false",
 		SettingKeyModelPlazaRequireAuth:   "false",
 		SettingKeyModelPlazaDescription:   "",
+		SettingKeyModelPlazaUSDToCNYRate:  strconv.FormatFloat(defaultModelPlazaUSDToCNYRate, 'f', -1, 64),
 		SettingKeyPluginManagementEnabled: "false",
 
 		// Support tickets (default disabled; opt-in). A missing config means the defaults.
@@ -305,6 +307,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyOpenAIAdvancedSchedulerWeightPreviousResponse:      "",
 		SettingKeyOpenAIAdvancedSchedulerWeightSessionSticky:         "",
 
+		SettingKeyErrorRequestsBalanceMode:   "hide",
 		SettingKeyAllowUserViewErrorRequests: "false",
 		SettingKeyExcelBPSImageMode:          ExcelBPSImageModeNative,
 		SettingKeyExcelBPSImageRelayEnabled:  "true",
@@ -401,6 +404,9 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		SMTPFromName:                           settings[SettingKeySMTPFromName],
 		SMTPUseTLS:                             settings[SettingKeySMTPUseTLS] == "true",
 		SMTPPasswordConfigured:                 settings[SettingKeySMTPPassword] != "",
+		EmailProvider:                          normalizeEmailProvider(settings[SettingKeyEmailProvider]),
+		ResendAPIKeyConfigured:                 settings[SettingKeyResendAPIKey] != "",
+		ResendAPIKeyEncrypted:                  settings[SettingKeyResendAPIKey],
 		TurnstileEnabled:                       settings[SettingKeyTurnstileEnabled] == "true",
 		TurnstileSiteKey:                       settings[SettingKeyTurnstileSiteKey],
 		TurnstileSecretKeyConfigured:           settings[SettingKeyTurnstileSecretKey] != "",
@@ -907,11 +913,14 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 
 	// Subscription feature (default: enabled; only an explicit false disables)
 	result.SubscriptionEnabled = !isFalseSettingValue(settings[SettingKeySubscriptionEnabled])
+	result.APIKeyMultiGroupEnabled = !isFalseSettingValue(settings[SettingKeyAPIKeyMultiGroupEnabled])
 
 	// Model plaza feature (default: disabled; strict true)
 	result.ModelPlazaEnabled = settings[SettingKeyModelPlazaEnabled] == "true"
 	result.ModelPlazaRequireAuth = settings[SettingKeyModelPlazaRequireAuth] == "true"
 	result.ModelPlazaDescription = settings[SettingKeyModelPlazaDescription]
+	result.ModelPlazaUSDToCNYRate = modelPlazaUSDToCNYRate(settings[SettingKeyModelPlazaUSDToCNYRate])
+	result.ModelPlazaCurrency = parseModelPlazaCurrency(settings[SettingKeyModelPlazaCurrency])
 	result.PluginManagementEnabled = settings[SettingKeyPluginManagementEnabled] == "true"
 
 	// Support tickets (default: disabled; strict true). A corrupt config is shown as the
@@ -1112,6 +1121,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		}
 	}
 
+	result.ErrorRequestsBalanceMode = NormalizeErrorRequestsBalanceMode(settings[SettingKeyErrorRequestsBalanceMode])
 	result.AllowUserViewErrorRequests = settings[SettingKeyAllowUserViewErrorRequests] == "true"                       // default false
 	result.UsageShowLongContextBadge = settings[SettingKeyUsageShowLongContextBadge] != "false"                        // 默认开启
 	result.UsageShowCacheRate = settings[SettingKeyUsageShowCacheRate] != "false"                                      // 默认开启
@@ -1166,6 +1176,20 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	})
 
 	return result
+}
+
+const (
+	EmailProviderSMTP   = "smtp"
+	EmailProviderResend = "resend"
+)
+
+func normalizeEmailProvider(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case EmailProviderResend:
+		return EmailProviderResend
+	default:
+		return EmailProviderSMTP
+	}
 }
 
 func normalizeOpenAITTFTMode(mode string) string {

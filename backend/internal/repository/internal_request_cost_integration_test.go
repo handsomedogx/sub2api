@@ -40,7 +40,7 @@ func TestInternalCostsIncludedOnceFilteredAndFrozen(t *testing.T) {
 	})
 	require.NoError(t, writeInternalRequestCosts(context.Background(), integrationDB, rows))
 	require.NoError(t, writeInternalRequestCosts(context.Background(), integrationDB, rows), "retry cannot double charge an expense")
-	q := service.UpstreamOperationsFilter{From: now.Add(-2 * time.Hour), Until: now, AccountID: f.account, ModelScope: "public", Dimension: "account", Sort: "requests", Direction: "desc", Page: 1, PageSize: 20}
+	q := service.UpstreamOperationsFilter{Source: "all", From: now.Add(-2 * time.Hour), Until: now, AccountID: f.account, ModelScope: "public", Dimension: "account", Sort: "requests", Direction: "desc", Page: 1, PageSize: 20}
 	read := func() map[string]any {
 		out, e := f.repo.ReadProfitOperations(context.Background(), q)
 		require.NoError(t, e)
@@ -77,7 +77,7 @@ func TestInternalCostsIncludedOnceFilteredAndFrozen(t *testing.T) {
 	}
 	q.Source = "user"
 	sum = read()["summary"].(map[string]any)
-	require.Equal(t, 0.0, sum["internal_requests"])
+	require.Nil(t, sum["internal_requests"], "upstream user accounting excludes synthetic expenses")
 	require.InDelta(t, 7.5, sum["estimated_cost"], 1e-9)
 	q.Source = "monitor"
 	sum = read()["summary"].(map[string]any)

@@ -15,6 +15,12 @@ func (s *OpenAIGatewayService) SetPluginManager(manager *PluginManager) {
 // doOpenAIUpstream 只在 OpenAI OAuth 能力绑定已启用时把真实请求交给插件。
 // 插件返回标准 http.Response，响应解析、错误映射、SSE 和计费仍由现有核心链处理。
 func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL string, account *Account) (result *http.Response, resultErr error) {
+	if err := verifyDeepseekFileDestination(request.Context(), s.cache, account, request.URL); err != nil {
+		return nil, &deepseekDestinationError{err}
+	}
+	if _, ok := request.Context().Value(deepseekReferencesKey{}).(deepseekReferences); ok && (account.Platform == PlatformDeepseek || isDeepseekOfficialHost(request.URL.String())) {
+		request = request.WithContext(WithHTTPUpstreamRedirectsDisabled(request.Context()))
+	}
 	route, scoped := openAIRequestProxyFromContext(request.Context(), account.ID)
 	// A fresh admission snapshot may disable request routing after acquisition.
 	// Reject before send rather than bypassing the scope's cancellation/body fence.
@@ -31,7 +37,10 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 			return nil, bindErr
 		}
 		proxyURL = route.proxy
-		defer func() { route.track(result) }()
+		callerCtx := request.Context()
+		defer func() {
+			route.complete(callerCtx, result, resultErr, nil)
+		}()
 		if s.codexTicketPinsEgress(request, account) || account.AuthConnectionID != "" {
 			return nil, errOpenAIRequestProxyUnavailable
 		}
@@ -184,12 +193,7 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 		}
 		proxyURL = route.proxy
 		defer func() {
-			if resultErr != nil || result == nil || result.Body == nil {
-				release()
-				return
-			}
-			route.track(result)
-			result.Body = &openAIRequestProxyOwnedBody{ReadCloser: result.Body, finish: release}
+			route.complete(request.Context(), result, resultErr, release)
 		}()
 	}
 	model := extractOpenAICodexTicketModel(body)
@@ -199,12 +203,21 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 		if err := gateway.applyOpenAICodexTicket(request.Context(), account, model, request.Header, "sse"); err != nil {
 			return nil, err
 		}
+		if expected, independent := request.Context().Value(oauth429ExecutionKey{}).(*oauth429Execution); independent {
+			ticket := gateway.boundCodexTicket(request, account)
+			if ticket == nil || ticket.AccountID != expected.AccountID || (ticket.SourceAccountID != 0 && ticket.SourceAccountID != expected.AccountID) {
+				return nil, fmt.Errorf("independent test cannot use another account's ticket")
+			}
+		}
 		// This restores the complete cookie/egress bundle, holds it until body close,
 		// observes replacements and enforces the configured strict response policy.
 		request = request.WithContext(context.WithValue(request.Context(), astraCandySkipObservationKey{}, true))
-		return gateway.doOpenAIUpstream(request, proxyURL, account)
+		resp, err := gateway.doOpenAIUpstream(request, proxyURL, account)
+		recordOAuth429TestStatus(request, account.ID, resp, err)
+		return resp, err
 	}
-	if s.pluginManager != nil && !account.OpenAIRequestProxyEnabled() {
+	_, independent429 := request.Context().Value(oauth429ExecutionKey{}).(*oauth429Execution)
+	if s.pluginManager != nil && !account.OpenAIRequestProxyEnabled() && !independent429 {
 		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(request.Context(), request, proxyURL, account)
 		if handled {
 			if options, ok := pelicanTestOptionsFromContext(request.Context()); ok && options.nativeOAuthTransport != nil && !IsAstraSourceAcquisition(request.Context()) {

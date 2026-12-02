@@ -70,6 +70,9 @@ func (r *openAIAgentRecoveryRequest) shadowEpochKey(item [32]byte) string {
 // client intent or unpaired tool work. Existing readable requests never consult
 // shadow. A miss/error leaves ordinary routing/refusal intact, never invents text.
 func (s *OpenAIGatewayService) RestoreOpenAIReadableShadow(ctx context.Context, c *gin.Context, body []byte, session string) (restoredCtx context.Context, restoredBody []byte) {
+	if s.openAILegacyCompatibility() {
+		return ctx, body
+	}
 	state := openAIRecoveryShadowState{lookup: "not_consulted", epoch: "not_checked"}
 	defer func() { restoredCtx = context.WithValue(restoredCtx, openAIRecoveryShadowStateKey{}, state) }()
 	if s == nil || s.settingService == nil || openAI409HasReadableIntent(body) ||
@@ -235,9 +238,9 @@ func (s *OpenAIGatewayService) checkOpenAIReadableShadowFences(ctx context.Conte
 	return nil
 }
 
-// Only portable text and already paired tool calls/results are retained. An
-// unknown item or an unpaired call/result loses shadow availability; it does
-// not reject an otherwise valid original request or resubmit a tool.
+// Retain portable text, independent external inputs and already paired tool
+// calls/results. Unknown items or unpaired calls/results lose shadow
+// availability without rejecting the original request or resubmitting a tool.
 func openAIReadableShadowCandidate(body []byte) *openAIReadableShadow {
 	if !utf8.Valid(body) || !openAIEncryptedJSONUnambiguous(body) || !openAI409HasReadableIntent(body) {
 		return nil
@@ -350,6 +353,14 @@ func openAIReadableShadowCandidate(body []byte) *openAIReadableShadow {
 	}
 	calls, outputs := make(map[string]string), make(map[string]string)
 	for _, item := range input.Array() {
+		if isStandaloneResponseInput(item) {
+			// Preserve the complete external input in place, outside both pairing
+			// maps. It cannot establish intent, an invocation or execution proof.
+			if openAIWSHasOpaqueField(item, 0) || (item.Get("status").Exists() && item.Get("status").String() != "completed") {
+				return nil
+			}
+			continue
+		}
 		kind, id := item.Get("type").String(), item.Get("call_id").String()
 		switch kind {
 		case "", "message":
