@@ -244,7 +244,8 @@ import ErrorRequestInsights from '@/components/admin/usage/ErrorRequestInsights.
 import OpsErrorLogTable from '@/views/admin/ops/components/OpsErrorLogTable.vue'
 import OpsErrorDetailModal from '@/views/admin/ops/components/OpsErrorDetailModal.vue'
 import { listErrorLogs } from '@/api/admin/ops'
-import type { OpsErrorLog, OpsErrorInsights } from '@/api/admin/ops'
+import type { OpsErrorLog, OpsErrorInsights, OpsErrorListQueryParams } from '@/api/admin/ops'
+import { readOpsErrorReportLink } from './ops/utils/opsErrorReportLink'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'; import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'; import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -386,7 +387,10 @@ const getNumericQueryValue = (value: string | null | Array<string | null> | unde
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
+const reportLinkFilters = ref<OpsErrorListQueryParams>({})
 const applyRouteQueryFilters = () => {
+  const report = props.observerMode ? null : readOpsErrorReportLink(route.query)
+  reportLinkFilters.value = report ?? {}
   const queryStartDate = getSingleQueryValue(route.query.start_date)
   const queryEndDate = getSingleQueryValue(route.query.end_date)
   const queryUserId = props.observerMode ? undefined : getNumericQueryValue(route.query.user_id)
@@ -410,6 +414,13 @@ const applyRouteQueryFilters = () => {
     user_id: queryUserId,
     start_date: startDate.value,
     end_date: endDate.value
+  }
+  if (report) {
+    // A link replaces any previously selected user/key/status/phase filters.
+    // Keeping them would silently intersect the emailed group with stale UI state.
+    filters.value = { start_date: startDate.value, end_date: endDate.value, account_id: report.account_id ?? undefined, group_id: report.group_id ?? undefined, platform: report.platform, model: report.model }
+    errPage.value = 1
+    activeTab.value = 'errors'
   }
   granularity.value = getGranularityForRange(startDate.value, endDate.value)
 }
@@ -621,6 +632,7 @@ const loadChartData = async () => {
   } catch (error) { console.error('Failed to load chart data:', error) } finally { if (seq === chartReqSeq) chartsLoading.value = false }
 }
 const applyFilters = () => {
+  reportLinkFilters.value = {}
   refreshRollingRange()
   pagination.page = 1
   if (activeTab.value === 'errors') { errPage.value = 1; void loadAdminErrors(); return }
@@ -647,6 +659,7 @@ const refreshData = () => {
   if (rankingMounted.value) rankingRef.value?.reload()
 }
 const resetFilters = () => {
+  reportLinkFilters.value = {}
   datePreset.value = 'last24Hours'
   const range = getLast24HoursRangeDates()
   startDate.value = range.start
@@ -706,6 +719,7 @@ const exportToExcel = async () => {
       t('admin.usage.cacheReadTokens'), t('admin.usage.cacheCreationTokens'),
       ...(showUsageCacheRate(appStore.cachedPublicSettings, props.observerMode ? 'user' : 'admin') ? [t('usage.latencyCacheRate')] : []),
       t('admin.usage.inputCost'), t('admin.usage.outputCost'),
+      t('usage.imageInputCost'), t('usage.imageOutputCost'),
       t('admin.usage.cacheReadCost'), t('admin.usage.cacheCreationCost'),
       t('usage.rate'), t('usage.accountMultiplier'), t('usage.original'), t('usage.userBilled'), t('usage.accountBilled'),
       t('usage.firstToken'), t('usage.duration'),
@@ -724,8 +738,9 @@ const exportToExcel = async () => {
         log.inbound_endpoint || '', log.upstream_endpoint || '', getRequestTypeLabel(log),
         log.input_tokens, log.output_tokens, log.cache_read_tokens, log.cache_creation_tokens,
         ...(showUsageCacheRate(appStore.cachedPublicSettings, props.observerMode ? 'user' : 'admin') ? [formatUsageCacheRate(log) ?? ''] : []),
-        log.input_cost?.toFixed(6) || '0.000000', log.output_cost?.toFixed(6) || '0.000000',
-        log.cache_read_cost?.toFixed(6) || '0.000000', log.cache_creation_cost?.toFixed(6) || '0.000000',
+        log.input_cost ?? 0, log.output_cost ?? 0,
+        log.image_input_cost ?? 0, log.image_output_cost ?? 0,
+        log.cache_read_cost ?? 0, log.cache_creation_cost ?? 0,
         log.rate_multiplier?.toPrecision(4) || '1.00', (log.account_rate_multiplier ?? 1).toPrecision(4),
         log.total_cost?.toFixed(6) || '0.000000', log.actual_cost?.toFixed(6) || '0.000000',
         ((log.account_stats_cost ?? log.total_cost) * (log.account_rate_multiplier ?? 1)).toFixed(6), log.first_token_ms ?? '', log.duration_ms,
@@ -983,6 +998,7 @@ const loadAdminErrors = async () => {
       phase: filters.value.error_phase || undefined,
       category: filters.value.error_category || undefined,
       status_codes: filters.value.status_code != null ? String(filters.value.status_code) : undefined,
+      ...(!props.observerMode ? reportLinkFilters.value : {}),
       sort_by: errSortBy.value,
       sort_order: errSortOrder.value,
     })
@@ -1024,6 +1040,7 @@ const handleColumnClickOutside = (event: MouseEvent) => {
 onMounted(() => {
   applyRouteQueryFilters()
   void loadRouteUserFilterLabel()
+  if (activeTab.value === 'errors') void loadAdminErrors()
   loadLogs()
   loadStats()
   loadModelStats(modelDistributionSource.value, true)
@@ -1035,6 +1052,11 @@ onMounted(() => {
   document.addEventListener('click', handleColumnClickOutside)
 })
 onUnmounted(() => { abortController?.abort(); exportAbortController?.abort(); document.removeEventListener('click', handleColumnClickOutside) })
+
+watch(() => route.fullPath, () => {
+  applyRouteQueryFilters()
+  if (activeTab.value === 'errors') void loadAdminErrors()
+})
 
 watch(modelDistributionSource, (source) => {
   void loadModelStats(source)

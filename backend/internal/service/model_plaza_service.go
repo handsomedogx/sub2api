@@ -153,6 +153,23 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	}
 	// modelIdx[groupID][platform+modelName] = index into byGroup[groupID].Models
 	modelIdx := make(map[int64]map[modelKey]int, len(groups))
+	// One fresh account snapshot also filters priced channel entries. Do not
+	// reinterpret a failed read or a closed empty account set as an open catalog.
+	accountPolicies := make(map[int64][]Account)
+	if s.gatewayService != nil && s.gatewayService.accountRepo != nil {
+		reader, ok := s.gatewayService.accountRepo.(interface {
+			ListSchedulableModelCatalogByGroupIDs(context.Context, []int64) (map[int64][]Account, error)
+		})
+		if !ok {
+			return nil, fmt.Errorf("batched account model catalog is unavailable")
+		}
+		var err error
+		accountPolicies, err = reader.ListSchedulableModelCatalogByGroupIDs(ctx, order)
+		if err != nil {
+			return nil, fmt.Errorf("list account model catalog: %w", err)
+		}
+	}
+
 	for i := range channels {
 		ch := &channels[i]
 		if ch.Status != StatusActive {
@@ -179,6 +196,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 						continue
 					}
 				} else if m.Platform != pg.Platform {
+					continue
+				}
+				if accounts, checked := accountPolicies[gid]; checked && !plazaChannelModelAllowed(accounts, groupEnt[gid], ch, m) {
 					continue
 				}
 				key := modelKey{platform: m.Platform, name: m.Name}
@@ -209,10 +229,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		if idx == nil {
 			idx = make(map[modelKey]int)
 		}
-		accountModels, err := s.accountModels(ctx, g)
-		if err != nil {
-			return nil, fmt.Errorf("list account models for group %d: %w", gid, err)
-		}
+		accountModels := plazaAccountModels(g, accountPolicies[gid])
 		if s.gatewayService != nil && s.gatewayService.accountRepo != nil {
 			accountKeys := make(map[modelKey]struct{}, len(accountModels))
 			for _, m := range accountModels {
@@ -271,17 +288,10 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	return out, nil
 }
 
-// accountModels 只汇总分组账号明确配置的模型，不补入网关或平台默认目录，
+// plazaAccountModels 只汇总分组账号明确配置的模型，不补入网关或平台默认目录，
 // 也不向上游发起模型发现请求。无映射账号仅提供分组限制中明确列出的模型。
 // 使用原始映射，避免运行时自动补齐的透传模型出现在价格广场。
-func (s *ModelPlazaService) accountModels(ctx context.Context, g *Group) ([]SupportedModel, error) {
-	if s.gatewayService == nil || s.gatewayService.accountRepo == nil {
-		return nil, nil
-	}
-	accounts, err := s.gatewayService.accountRepo.ListSchedulableByGroupID(ctx, g.ID)
-	if err != nil {
-		return nil, err
-	}
+func plazaAccountModels(g *Group, accounts []Account) []SupportedModel {
 	type modelKey struct {
 		platform string
 		name     string
@@ -323,7 +333,7 @@ func (s *ModelPlazaService) accountModels(ctx context.Context, g *Group) ([]Supp
 			out = append(out, SupportedModel{Name: id, Platform: platform})
 		}
 	}
-	return out, nil
+	return out
 }
 
 // fillDisplayPricing 把模型的展示定价换成实收口径：
