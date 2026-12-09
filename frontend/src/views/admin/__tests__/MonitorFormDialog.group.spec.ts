@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MonitorFormDialog from '@/components/admin/monitor/MonitorFormDialog.vue'
 
@@ -15,7 +16,7 @@ const Select = {
   props: ['modelValue', 'options', 'disabled'], emits: ['update:modelValue'],
   template: `<select :disabled="disabled" :value="modelValue" @change="$emit('update:modelValue', options.find(o => String(o.value) === $event.target.value)?.value)"><option value="" /><option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option></select>`,
 }
-function render() { return mount(MonitorFormDialog, { props: { show: true, monitor: null }, global: { stubs: {
+function render() { return mount(MonitorFormDialog, { props: { show: true, monitor: null }, global: { plugins: [createPinia()], stubs: {
   BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }, Select,
   Toggle: true, ProviderIcon: true, ModelTagInput: true, MonitorKeyPickerDialog: true, MonitorAdvancedRequestConfig: true,
 } } }) }
@@ -34,9 +35,10 @@ describe('V1 group monitor creation', () => {
     await wrapper.get('[data-testid=monitor-group]').setValue('4')
     await flushPromises()
     await wrapper.get('[data-testid=monitor-group-model] select').setValue('public-a')
+    expect(wrapper.find('[data-testid=monitor-stream-probe]').exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ group_id: 4, name: 'Group A', primary_model: 'public-a', provider: 'openai', endpoint: '', api_key: '', check_mode: 'probe' }))
+    expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ group_id: 4, name: 'Group A', primary_model: 'public-a', provider: 'openai', endpoint: '', api_key: '', check_mode: 'probe', stream: false }))
     wrapper.unmount()
   })
   it('clears model selections when changing groups', async () => {

@@ -31,7 +31,7 @@
 
     <FeatureSearch v-if="isAdmin || showCustomerNavigation" :items="searchNavItems" :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
 
-    <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed" :show-purchase="flagPayment() !== false" :purchase-label="purchaseNavLabel" @navigate="handleMenuItemClick" />
+    <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed" :show-purchase="flagPayment() !== false" :purchase-label="summaryPurchaseLabel" @navigate="handleMenuItemClick" />
 
     <!-- Navigation -->
     <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
@@ -804,6 +804,7 @@ const purchaseNavLabel = computed(() => {
       return t('nav.buySubscription')
   }
 })
+const summaryPurchaseLabel = computed(() => resolveSiteBillingMode(appStore.cachedPublicSettings) === 'subscription_only' ? t('nav.subscribe') : t('nav.recharge'))
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
 const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
@@ -830,6 +831,8 @@ function buildSelfNavSections(withDashboard: boolean): NavSection[] {
         ...(withDashboard ? [{ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon }] : []),
         { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
         { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: !authStore.isObserver },
+        { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
+        { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
       ],
     },
     {
@@ -838,7 +841,6 @@ function buildSelfNavSections(withDashboard: boolean): NavSection[] {
       items: [
         ...(hasRoute('/connect') ? [{ path: '/connect', label: t('nav.customerConnect'), icon: ChannelIcon }] : []),
         { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
-        { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
         { path: '/pelican-showcase', label: t('nav.pelicanShowcase'), icon: PelicanIcon, featureFlag: flagPelicanShowcase },
         { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
         ...customMenuItemsForUser.value.map((item): NavItem => ({
@@ -860,15 +862,14 @@ function buildSelfNavSections(withDashboard: boolean): NavSection[] {
         { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
         { path: '/lottery', label: t('lottery.title'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: makeSidebarFlag(FeatureFlags.lottery) },
         { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
-        { path: '/security-records', label: t('securityRecords.title'), icon: ShieldIcon },
-        { path: '/profile', label: t('nav.profile'), icon: UserIcon },
       ],
     },
     {
       id: 'support',
       label: t('nav.customerSupport'),
       items: [
-        { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+        { path: '/security-records', label: t('securityRecords.title'), icon: ShieldIcon },
+        { path: '/profile', label: t('nav.profile'), icon: UserIcon },
         { path: '/support-tickets', label: t('nav.supportTickets'), icon: SupportTicketIcon, featureFlag: flagUserSupportTickets, badge: () => supportTicketStore.userUnread },
       ],
     },
@@ -940,6 +941,7 @@ const adminNavItems = computed((): NavItem[] => {
     // 「仅充值」站点连管理端的「订阅管理」入口也一并收起（路由本身不拦截）。
     { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
+    { path: '/admin/media-generation', label: t('mediaGeneration.title'), icon: BatchImageIcon, noticeId: NEW_FEATURE_NOTICES.mediaGeneration },
     { path: '/admin/smart-ops', label: t('accountOps.smartTitle'), icon: SmartOpsIcon, expandOnly: true, children: [
       { path: '/admin/lottery', label: t('lottery.adminTitle'), icon: GiftIcon, hideInSimpleMode: true },
       { path: '/admin/auto-config', label: t('autoConfig.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
@@ -1164,10 +1166,13 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .customer-section-toggle {
-  @apply mb-1 flex min-h-11 w-full items-center justify-between rounded-lg px-3 text-xs font-semibold text-gray-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-dark-300;
+  @apply mb-1 flex min-h-8 w-full items-center justify-between rounded-lg px-3 text-xs font-semibold text-gray-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-dark-300;
 }
 [data-customer-section] .sidebar-link {
-  @apply min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500;
+  @apply min-h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500;
+}
+@media (max-width: 639px), (pointer: coarse) {
+  .customer-section-toggle, [data-customer-section] .sidebar-link { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-customer-section] * { transition: none !important; }

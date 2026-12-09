@@ -17,6 +17,7 @@ export type Provider =
   | 'deepseek'
   | 'minimax'
   | 'opencode_go'
+  | 'ollama_cloud'
 export type MonitorStatus = 'operational' | 'degraded' | 'failed' | 'error'
 export type BodyOverrideMode = 'off' | 'merge' | 'replace'
 export type APIMode = 'chat_completions' | 'responses'
@@ -67,6 +68,8 @@ export interface ChannelMonitor {
   name: string
   provider: Provider
   api_mode: APIMode
+  /** 探活请求是否走流式；流式-only 上游（非流式返回 400）必须开启 */
+  stream?: boolean
   endpoint: string
   api_key_masked: string
   /**
@@ -145,6 +148,8 @@ export interface CreateParams {
   name: string
   provider: Provider
   api_mode?: APIMode
+  /** 流式探测开关；仅 OpenAI 兼容 provider 生效 */
+  stream?: boolean
   /** 探活模式必填（可含路径前缀的 HTTPS base URL）；quota 模式可留空 */
   endpoint: string
   /** 探活模式必填；quota 模式可留空 */
