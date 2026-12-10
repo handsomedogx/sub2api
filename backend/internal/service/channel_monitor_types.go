@@ -154,6 +154,8 @@ type CheckResult struct {
 
 // UserMonitorView 用户只读视图：监控概览（含主模型最近状态 + 7d 可用率 + 附加模型最近状态）。
 type UserMonitorView struct {
+	CacheRateWindow      string
+	CacheRate1h          *float64
 	CacheRate24h         *float64
 	ID                   int64
 	Name                 string
@@ -254,10 +256,18 @@ type ChannelMonitorAvailability struct {
 // PrimaryStatus / PrimaryLatencyMs 描述主模型最近状态；Availability7d 是主模型 7 天可用率；
 // ExtraModels 描述附加模型最近状态（用于 hover 展示）。
 type MonitorStatusSummary struct {
+	CacheRateWindow  string
+	CacheRate1h      *float64
 	CacheRate24h     *float64
 	PrimaryStatus    string // 空字符串表示无历史
 	PrimaryLatencyMs *int
 	Availability7d   float64 // 0-100，无历史时为 0
 	ExtraModels      []ExtraModelStatus
 	LatestQuota      *domain.MonitorQuotaSnapshot // 主模型最近配额快照（配额模式）
+}
+
+// MonitorUsageCacheRates holds token-weighted rates for the two rolling windows.
+type MonitorUsageCacheRates struct {
+	OneHour *float64
+	Day     *float64
 }

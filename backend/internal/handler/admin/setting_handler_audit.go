@@ -33,6 +33,9 @@ func (h *SettingHandler) auditSettingsUpdate(c *gin.Context, before *service.Sys
 
 func diffSettings(before *service.SystemSettings, after *service.SystemSettings, beforeAuthSourceDefaults *service.AuthSourceDefaultSettings, afterAuthSourceDefaults *service.AuthSourceDefaultSettings, req UpdateSettingsRequest) []string {
 	changed := make([]string, 0, 20)
+	if !reflect.DeepEqual(before.SidebarHiddenMenuItems, after.SidebarHiddenMenuItems) {
+		changed = append(changed, service.SettingKeySidebarHiddenMenuItems)
+	}
 	if before.ErrorRequestsBalanceMode != after.ErrorRequestsBalanceMode {
 		changed = append(changed, service.SettingKeyErrorRequestsBalanceMode)
 	}

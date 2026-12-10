@@ -52,6 +52,8 @@ func (h *ChannelMonitorUserHandler) quotaVisible(c *gin.Context) bool {
 // --- Response ---
 
 type channelMonitorUserListItem struct {
+	CacheRateWindow      string                               `json:"cache_rate_window"`
+	CacheRate1h          *float64                             `json:"cache_rate_1h"`
 	CacheRate24h         *float64                             `json:"cache_rate_24h"`
 	ID                   int64                                `json:"id"`
 	Name                 string                               `json:"name"`
@@ -116,6 +118,8 @@ func userMonitorViewToItem(v *service.UserMonitorView, includeQuota bool) channe
 	}
 	item := channelMonitorUserListItem{
 		ID:                   v.ID,
+		CacheRateWindow:      v.CacheRateWindow,
+		CacheRate1h:          v.CacheRate1h,
 		CacheRate24h:         v.CacheRate24h,
 		Name:                 v.Name,
 		Provider:             v.Provider,

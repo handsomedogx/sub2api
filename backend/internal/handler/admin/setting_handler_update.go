@@ -370,6 +370,7 @@ type UpdateSettingsRequest struct {
 	ChannelMonitorDefaultIntervalSeconds *int    `json:"channel_monitor_default_interval_seconds"`
 	ChannelMonitorHideThroughput         *bool   `json:"channel_monitor_hide_throughput"`
 	ChannelMonitorShowQuota              *bool   `json:"channel_monitor_show_quota"`
+	ChannelMonitorCacheWindow            *string `json:"channel_monitor_cache_window"`
 	ChannelMonitorHideUserRanking        *bool   `json:"channel_monitor_hide_user_ranking"`
 
 	// Grok model mapping policy
@@ -462,6 +463,7 @@ type UpdateSettingsRequest struct {
 	ExcelBPSImageTTLMinutes               *int    `json:"excel_bps_image_ttl_minutes"`
 
 	SmartOpsHiddenMenuItems []string `json:"smart_ops_hidden_menu_items" binding:"max=100,dive,max=128"`
+	SidebarHiddenMenuItems  []string `json:"sidebar_hidden_menu_items" binding:"max=500,dive,max=160"`
 }
 
 // UpdateSettings 更新系统设置
@@ -574,6 +576,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	var req UpdateSettingsRequest
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	if req.ChannelMonitorCacheWindow != nil && *req.ChannelMonitorCacheWindow != "1h" && *req.ChannelMonitorCacheWindow != "24h" {
+		response.BadRequest(c, "channel_monitor_cache_window must be 1h or 24h")
 		return
 	}
 	if req.ErrorRequestsBalanceMode != nil && *req.ErrorRequestsBalanceMode != "hide" && *req.ErrorRequestsBalanceMode != "collapse" {
@@ -1925,6 +1931,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		MaxClaudeCodeVersion:                   req.MaxClaudeCodeVersion,
 		AllowUngroupedKeyScheduling:            req.AllowUngroupedKeyScheduling,
 		BackendModeEnabled:                     req.BackendModeEnabled,
+		SidebarHiddenMenuItems: func() []string {
+			if _, sent := sentFields["sidebar_hidden_menu_items"]; sent {
+				return req.SidebarHiddenMenuItems
+			}
+			return previousSettings.SidebarHiddenMenuItems
+		}(),
 		SmartOpsHiddenMenuItems: func() []string {
 			if _, sent := sentFields["smart_ops_hidden_menu_items"]; sent {
 				return req.SmartOpsHiddenMenuItems
@@ -2411,6 +2423,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 				return *req.ChannelMonitorHideThroughput
 			}
 			return previousSettings.ChannelMonitorHideThroughput
+		}(),
+		ChannelMonitorCacheWindow: func() string {
+			if req.ChannelMonitorCacheWindow != nil {
+				return *req.ChannelMonitorCacheWindow
+			}
+			return previousSettings.ChannelMonitorCacheWindow
 		}(),
 		ChannelMonitorShowQuota: func() bool {
 			if req.ChannelMonitorShowQuota != nil {
@@ -3002,6 +3020,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		ChannelMonitorDefaultIntervalSeconds: updatedSettings.ChannelMonitorDefaultIntervalSeconds,
 		ChannelMonitorHideThroughput:         updatedSettings.ChannelMonitorHideThroughput,
 		ChannelMonitorShowQuota:              updatedSettings.ChannelMonitorShowQuota,
+		ChannelMonitorCacheWindow:            updatedSettings.ChannelMonitorCacheWindow,
 		ChannelMonitorHideUserRanking:        updatedSettings.ChannelMonitorHideUserRanking,
 
 		GrokDefaultTextModel:                 updatedSettings.GrokDefaultTextModel,
@@ -3042,6 +3061,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		UsageShowCacheRateToUsers:             updatedSettings.UsageShowCacheRateToUsers,
 		UsageShowUpstreamResponseModelToUsers: updatedSettings.UsageShowUpstreamResponseModelToUsers,
 		SmartOpsHiddenMenuItems:               updatedSettings.SmartOpsHiddenMenuItems,
+		SidebarHiddenMenuItems:                updatedSettings.SidebarHiddenMenuItems,
 		RequestCaptureEnabled:                 updatedSettings.RequestCaptureEnabled,
 		RequestCaptureQuotaMiB:                updatedSettings.RequestCaptureQuotaMiB,
 		RequestCaptureRetentionDays:           updatedSettings.RequestCaptureRetentionDays,

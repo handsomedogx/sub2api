@@ -12,6 +12,8 @@ func firstNonEmpty(values ...string) string {
 }
 
 type SystemSettings struct {
+	SidebarHiddenMenuItems              []string `json:"sidebar_hidden_menu_items"`
+	ChannelMonitorCacheWindow           string   `json:"channel_monitor_cache_window"`
 	OpenAICodexTicketHarvestScope       CodexTicketHarvestScope
 	OpenAICodexTicketStrictResponse     bool
 	OpenAICodexTicketCandyObservation   bool
@@ -397,6 +399,7 @@ type DefaultSubscriptionSetting struct {
 }
 
 type PublicSettings struct {
+	SidebarHiddenMenuItems              []string `json:"sidebar_hidden_menu_items"`
 	RegistrationEnabled                 bool
 	EmailVerifyEnabled                  bool
 	ForceEmailOnThirdPartySignup        bool

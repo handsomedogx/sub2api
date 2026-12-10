@@ -502,6 +502,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	}
 	updates[SettingKeyChannelMonitorHideThroughput] = strconv.FormatBool(settings.ChannelMonitorHideThroughput)
 	updates[SettingKeyChannelMonitorShowQuota] = strconv.FormatBool(settings.ChannelMonitorShowQuota)
+	updates[SettingKeyChannelMonitorCacheWindow] = normalizeMonitorCacheWindow(settings.ChannelMonitorCacheWindow)
 	updates[SettingKeyChannelMonitorHideUserRanking] = strconv.FormatBool(settings.ChannelMonitorHideUserRanking)
 	updates[SettingKeyPrismBrowserEnabled] = strconv.FormatBool(settings.PrismBrowserEnabled)
 	baseURL := strings.TrimSpace(settings.PrismBrowserBaseURL)
@@ -746,6 +747,11 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 		return nil, fmt.Errorf("marshal smart ops hidden menu items: %w", err)
 	}
 	updates[SettingKeySmartOpsHiddenMenuItems] = string(hiddenMenuItems)
+	sidebarHidden, err := json.Marshal(normalizeSidebarHiddenMenuItems(settings.SidebarHiddenMenuItems))
+	if err != nil {
+		return nil, fmt.Errorf("marshal sidebar menus: %w", err)
+	}
+	updates[SettingKeySidebarHiddenMenuItems] = string(sidebarHidden)
 	updates[SettingKeyRequestCaptureEnabled] = strconv.FormatBool(captureConfig.Enabled)
 	updates[SettingKeyRequestCaptureQuotaMiB] = strconv.FormatInt(captureConfig.QuotaMiB, 10)
 	updates[SettingKeyRequestCaptureRetentionDays] = strconv.Itoa(captureConfig.RetentionDays)

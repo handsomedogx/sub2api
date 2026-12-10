@@ -90,6 +90,8 @@ type channelMonitorUpdateRequest struct {
 }
 
 type channelMonitorResponse struct {
+	CacheRateWindow     string                               `json:"cache_rate_window"`
+	CacheRate1h         *float64                             `json:"cache_rate_1h"`
 	CacheRate24h        *float64                             `json:"cache_rate_24h"`
 	GroupID             *int64                               `json:"group_id"`
 	ID                  int64                                `json:"id"`
@@ -300,6 +302,8 @@ func (h *ChannelMonitorHandler) batchSummaryFor(c *gin.Context, items []*service
 // buildListItemResponse 把 monitor + summary 装成 admin list 的响应行。
 func buildListItemResponse(m *service.ChannelMonitor, summary service.MonitorStatusSummary) *channelMonitorResponse {
 	resp := channelMonitorToResponse(m)
+	resp.CacheRateWindow = summary.CacheRateWindow
+	resp.CacheRate1h = summary.CacheRate1h
 	resp.CacheRate24h = summary.CacheRate24h
 	resp.PrimaryStatus = summary.PrimaryStatus
 	resp.PrimaryLatencyMs = summary.PrimaryLatencyMs

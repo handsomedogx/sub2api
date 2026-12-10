@@ -39,6 +39,32 @@ async function setup(hubs = false) {
 const paths = () => wrapper!.findAll('nav a').map(link => link.attributes('href'))
 
 describe('customer navigation rendered behavior', () => {
+  it('hides configured user menus from both navigation and search after settings refresh', async () => {
+    Object.assign(fixture.app.cachedPublicSettings, { sidebar_hidden_menu_items: ['/connect', '/custom/fixture', '@docs', '@announcements'] })
+    await setup(true)
+    expect(paths()).not.toContain('/connect')
+    expect(wrapper!.find('nav a[target="_blank"]').exists()).toBe(false)
+    expect(wrapper!.find('nav').text()).not.toContain('公告')
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role=listbox]')!.textContent).not.toContain('接入中心')
+    Object.assign(fixture.app.cachedPublicSettings, { sidebar_hidden_menu_items: [] })
+    await flushPromises()
+    expect(paths()).toContain('/connect')
+  })
+
+  it.each([false, true])('applies administrator menu choices in simple mode=%s and retains settings', async simple => {
+    Object.assign(fixture.auth, { isAdmin: true, isSimpleMode: simple })
+    Object.assign(fixture.admin, { sidebarHiddenMenuItems: ['/connect', '/admin/accounts', '/admin/channels/pricing', '/admin/channels/monitor', '/admin/settings'] })
+    await setup(true)
+    for (const path of ['/connect', '/admin/accounts', '/admin/channels/pricing', '/admin/channels/monitor']) expect(paths()).not.toContain(path)
+    expect(paths()).toContain('/admin/settings')
+    Object.assign(fixture.admin, { sidebarHiddenMenuItems: [] })
+    await flushPromises()
+    expect(paths()).toContain('/connect')
+    expect(paths()).toContain('/admin/accounts')
+  })
+
   it('uses the configured documentation URL and rejects unsafe schemes', async () => {
     await setup()
     expect(wrapper!.get('a[href="https://example.com/docs"]').attributes('rel')).toBe('noopener noreferrer')

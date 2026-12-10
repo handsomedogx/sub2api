@@ -51,7 +51,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { tab: 'features', id: 'error-requests', titleKey: 'errorInsights.settingsTitle', keywordKeys: ['errorInsights.balanceLabel', 'errorInsights.hide', 'errorInsights.collapse'] },
   { tab: 'features', id: 'api-key-multi-group', titleKey: 'admin.settings.features.apiKeyMultiGroup.title', keywordKeys: ['description', 'enabled'].map(key => `admin.settings.features.apiKeyMultiGroup.${key}`) },
   { tab: 'features', id: 'request-capture', titleKey: 'admin.requestCapture.title' },
-  { tab: 'features', id: 'smart-ops-sidebar', titleKey: 'admin.settings.features.smartOpsSidebar.title' },
+  { tab: 'features', id: 'sidebar-menu', titleKey: 'admin.settings.features.sidebarMenus.title', keywordKeys: ['nav.customerConnect', 'admin.settings.features.sidebarMenus.search'] },
   { tab: 'features', id: 'features-excel-bps-images', titleKey: 'admin.settings.features.excelBpsImages.title' },
   { tab: 'features', id: 'features-channel-monitor', titleKey: 'admin.settings.features.channelMonitor.title' },
   { tab: 'features', id: 'features-available-channels', titleKey: 'admin.settings.features.availableChannels.title' },

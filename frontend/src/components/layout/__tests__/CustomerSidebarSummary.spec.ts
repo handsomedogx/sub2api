@@ -17,6 +17,15 @@ function mountCard(showPurchase = true) {
   return mount(CustomerSidebarSummary, { props: { showPurchase, purchaseLabel: '充值' }, global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
 }
 describe('shared customer sidebar summary', () => {
+  it('removes hidden sidebar shortcuts while retaining the balance summary', async () => {
+    const wrapper = mountCard(false)
+    await wrapper.setProps({ showBilling: false, showUsage: false })
+    expect(wrapper.find('a').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="sidebar-balance"]').text()).toContain('12.50')
+    await wrapper.setProps({ showBilling: true, showUsage: true, showPurchase: true })
+    for (const path of ['/billing', '/usage', '/purchase']) expect(wrapper.find(`a[href="${path}"]`).exists()).toBe(true)
+    wrapper.unmount()
+  })
   it('shows unknown usage as a dash, keeps auth balance and merges into the shared refresh API', async () => {
     const wrapper = mountCard()
     expect(wrapper.get('[data-testid="sidebar-balance"]').text()).toContain('12.50')

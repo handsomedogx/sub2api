@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parse } from 'vue/compiler-sfc'
 import source from '@/views/admin/SettingsView.vue?raw'
 import errorSettingsSource from '@/components/settings/ErrorRequestSettings.vue?raw'
-import smartOpsSource from '@/components/settings/SmartOpsSidebarSettings.vue?raw'
+import smartOpsSource from '@/components/settings/SidebarMenuSettings.vue?raw'
 import zh from '@/i18n/locales/zh'
 import en from '@/i18n/locales/en'
 import { buildFeatureSearchEntries, searchFeatures } from '../featureSearch'
@@ -61,7 +61,7 @@ describe('settings feature search', () => {
         expect(anchors.has(id.value.content)).toBe(false)
         anchors.set(id.value.content, tab)
       }
-      if (node.tag === 'SmartOpsSidebarSettings' || node.tag === 'ErrorRequestSettings') {
+      if (node.tag === 'SidebarMenuSettings' || node.tag === 'ErrorRequestSettings') {
         const childRoot = parse(node.tag === 'ErrorRequestSettings' ? errorSettingsSource : smartOpsSource).descriptor.template!.ast!
         for (const child of childRoot.children) visit(child, tab)
       }

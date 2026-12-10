@@ -83,6 +83,7 @@
       <TablePageLayout v-else>
       <template #filters>
         <MonitorFiltersBar
+          v-model:cache-window="cacheWindow"
           v-model:search="searchQuery"
           v-model:provider="providerFilter"
           v-model:enabled="enabledFilter"
@@ -128,8 +129,8 @@
             <span class="text-sm text-gray-900 dark:text-gray-100">{{ formatLatency(row.primary_latency_ms) }}</span>
           </template>
 
-          <template #cell-cache_rate_24h="{ row }">
-            <MonitorCacheRate :value="row.cache_rate_24h" />
+          <template #cell-cache_rate="{ row }">
+            <MonitorCacheRate :window="cacheWindow" :value="cacheWindow === '24h' ? row.cache_rate_24h : row.cache_rate_1h" />
           </template>
           <template #cell-enabled="{ row }">
             <Toggle :modelValue="row.enabled" @update:modelValue="toggleEnabled(row)" />
@@ -252,6 +253,7 @@ import { setMonitorMode } from '@/api/channelMonitorV3'
 import { getChannelMonitorMode, isChannelMonitorV1Mode, type ChannelMonitorMode } from '@/utils/featureFlags'
 
 const { t } = useI18n()
+const cacheWindow = ref<'1h' | '24h'>('1h')
 const appStore = useAppStore()
 const isV1Mode = computed(() => isChannelMonitorV1Mode())
 const modes: ChannelMonitorMode[] = ['v1', 'v2', 'v3']
@@ -313,7 +315,7 @@ const columns = computed<Column[]>(() => [
   { key: 'provider', label: t('admin.channelMonitor.columns.provider'), sortable: false },
   { key: 'primary_model', label: t('admin.channelMonitor.columns.primaryModel'), sortable: false },
   { key: 'availability_7d', label: t('admin.channelMonitor.columns.availability7d'), sortable: false },
-  { key: 'cache_rate_24h', label: t('monitorCommon.cacheRate24h'), sortable: false },
+  { key: 'cache_rate', label: t('monitorCommon.cacheRateShort', { window: cacheWindow.value.toUpperCase() }), sortable: false },
   { key: 'latency', label: t('admin.channelMonitor.columns.latency'), sortable: false },
   { key: 'enabled', label: t('admin.channelMonitor.columns.enabled'), sortable: false },
   { key: 'actions', label: t('admin.channelMonitor.columns.actions'), sortable: false },

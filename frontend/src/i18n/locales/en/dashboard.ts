@@ -623,7 +623,9 @@ export default {
 
   // Shared keys for channel monitor (admin + user views)
   monitorCommon: {
-    cacheRateShort: "Cache · 24h",
+    cacheWindowSaveFailed: "Failed to save cache rate window",
+    cacheRateWindow: "Cache rate",
+    cacheRateShort: "Cache · {window}",
     probeSource: "Test source",
     groupSource: "Site group",
     externalSource: "External URL / API key",
@@ -635,8 +637,7 @@ export default {
     modelsLoadError: "Failed to load models",
     modelsEmpty: "No models available in this group",
     modelUnavailable: "Currently unavailable",
-    cacheRate24h: "Cache rate · last 24h",
-    cacheRate24hHint: "From usage records for the linked group over the last 24 hours: cache-read tokens / (input + cache-read + cache-write tokens). No records, no prompt tokens, or no linked group shows —.",
+    cacheRateHint: "From usage records for the linked group over the last {hours} hours: cache-read tokens / (input + cache-read + cache-write tokens). No records, no prompt tokens, or no linked group shows —.",
     status: {
       operational: 'Operational',
       degraded: 'Degraded',

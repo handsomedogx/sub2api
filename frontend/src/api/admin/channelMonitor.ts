@@ -62,6 +62,8 @@ export interface MonitorQuotaSnapshot {
 }
 
 export interface ChannelMonitor {
+  cache_rate_window?: '1h' | '24h'
+  cache_rate_1h?: number | null
   cache_rate_24h?: number | null
   group_id?: number | null
   id: number

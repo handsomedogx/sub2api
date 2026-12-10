@@ -22,6 +22,8 @@ export interface MonitorTimelinePoint {
 }
 
 export interface UserMonitorView {
+  cache_rate_window?: '1h' | '24h'
+  cache_rate_1h?: number | null
   cache_rate_24h?: number | null
   id: number
   name: string

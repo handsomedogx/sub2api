@@ -24,6 +24,12 @@ export default {
           enabled: 'Allow API keys to use multiple groups',
         },
 
+        sidebarMenus: {
+          showMatches: 'Show matching', hideMatches: 'Hide matching',
+          title: 'Sidebar menus', user: 'User menus', admin: 'Admin menus', custom: 'Custom menus',
+          search: 'Search menu names or paths', alwaysVisible: 'Always visible',
+          hint: 'Applies to all users and administrators after saving. Only controls navigation visibility, not features or access permissions. Settings always remains available.'
+        },
         smartOpsSidebar: {
           title: 'Smart operations sidebar',
           description: 'Choose which smart operations entries appear in the sidebar. Saving applies to all administrators. Hiding a menu does not stop background jobs, change feature settings, or block direct page access.',

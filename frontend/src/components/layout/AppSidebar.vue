@@ -31,19 +31,19 @@
 
     <FeatureSearch v-if="isAdmin || showCustomerNavigation" :items="searchNavItems" :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
 
-    <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed" :show-purchase="flagPayment() !== false" :purchase-label="summaryPurchaseLabel" @navigate="handleMenuItemClick" />
+    <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed" :show-purchase="flagPayment() !== false && sidebarMenuVisible('/purchase')" :show-billing="sidebarMenuVisible('/billing')" :show-usage="sidebarMenuVisible('/usage')" :purchase-label="summaryPurchaseLabel" @navigate="handleMenuItemClick" />
 
     <!-- Navigation -->
     <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
       <div v-if="authStore.isObserver" class="sidebar-section">
-        <router-link to="/admin/accounts" class="sidebar-link mb-1"
+        <router-link v-if="sidebarMenuVisible('/admin/accounts')" to="/admin/accounts" class="sidebar-link mb-1"
           :class="{ 'sidebar-link-active': isActive('/admin/accounts'), 'sidebar-link-collapsed': sidebarCollapsed }"
           :title="sidebarCollapsed ? t('nav.accounts') : undefined"
           @click="handleMenuItemClick('/admin/accounts')">
           <GlobeIcon class="h-5 w-5 flex-shrink-0" />
           <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }">{{ t('nav.accounts') }}</span>
         </router-link>
-        <router-link v-if="appStore.backendModeEnabled" to="/usage" class="sidebar-link mb-1"
+        <router-link v-if="appStore.backendModeEnabled && sidebarMenuVisible('/usage')" to="/usage" class="sidebar-link mb-1"
           :class="{ 'sidebar-link-active': isActive('/usage'), 'sidebar-link-collapsed': sidebarCollapsed }"
           :title="sidebarCollapsed ? t('nav.usage') : undefined"
           @click="handleMenuItemClick('/usage')">
@@ -202,8 +202,8 @@
 <span v-if="navBadge(item)" class="sidebar-nav-badge" :class="{ 'sidebar-nav-badge-collapsed': sidebarCollapsed }" data-testid="sidebar-nav-badge">{{ sidebarCollapsed ? '' : navBadgeText(item) }}</span>
           </router-link>
             <template v-if="section.id === 'support'">
-              <AnnouncementBell sidebar :collapsed="sidebarCollapsed" />
-              <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="sidebar-link mb-1" :class="{ 'sidebar-link-collapsed': sidebarCollapsed }" :aria-label="sidebarCollapsed ? t('nav.docs') : undefined" :title="sidebarCollapsed ? t('nav.docs') : undefined">
+              <AnnouncementBell v-if="sidebarMenuVisible('@announcements')" sidebar :collapsed="sidebarCollapsed" />
+              <a v-if="docUrl && sidebarMenuVisible('@docs')" :href="docUrl" target="_blank" rel="noopener noreferrer" class="sidebar-link mb-1" :class="{ 'sidebar-link-collapsed': sidebarCollapsed }" :aria-label="sidebarCollapsed ? t('nav.docs') : undefined" :title="sidebarCollapsed ? t('nav.docs') : undefined">
                 <Icon name="book" class="h-5 w-5 shrink-0" />
                 <span v-if="!sidebarCollapsed">{{ t('nav.docs') }}</span>
               </a>
@@ -271,6 +271,7 @@ import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { getCustomMenuLabel } from '@/utils/customMenu'
+import { filterSidebarMenus, isSidebarMenuVisible } from '@/utils/sidebarMenus'
 import { filterSmartOpsSidebar } from '@/utils/smartOpsSidebar'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useSiteColorMode } from '@/composables/useSiteTheme'
@@ -875,15 +876,18 @@ function buildSelfNavSections(withDashboard: boolean): NavSection[] {
     },
   ]
   return sections.map(section => ({ ...section, items: finalizeNav(section.items) }))
-    .filter(section => section.items.length || (withDashboard && section.id === 'support'))
+    .filter(section => section.items.length || (withDashboard && section.id === 'support' && (sidebarMenuVisible('@announcements') || (!!docUrl.value && sidebarMenuVisible('@docs')))))
 }
 function buildSelfNavItems(withDashboard: boolean): NavItem[] {
   return buildSelfNavSections(withDashboard).flatMap(section => section.items)
 }
 
 // finalizeNav 合并三重过滤：featureFlag 过滤 + simple 模式过滤。
+const sidebarHiddenPaths = computed(() => isAdmin.value ? (adminSettingsStore.sidebarHiddenMenuItems ?? []) : (appStore.cachedPublicSettings?.sidebar_hidden_menu_items ?? []))
+const sidebarMenuVisible = (path: string) => isSidebarMenuVisible(path, sidebarHiddenPaths.value)
+
 function finalizeNav(items: NavItem[]): NavItem[] {
-  const visible = applyFeatureFlags(items)
+  const visible = filterSidebarMenus(applyFeatureFlags(items), sidebarHiddenPaths.value)
   return authStore.isSimpleMode ? visible.filter(item => !item.hideInSimpleMode) : visible
 }
 
@@ -1021,7 +1025,7 @@ const adminNavItems = computed((): NavItem[] => {
         iconSvg: cm.icon_svg,
       })
     }
-    return filtered
+    return filterSidebarMenus(filtered, sidebarHiddenPaths.value)
   }
 
   visible.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
@@ -1033,7 +1037,7 @@ const adminNavItems = computed((): NavItem[] => {
       iconSvg: cm.icon_svg,
     })
   }
-  return visible
+  return filterSidebarMenus(visible, sidebarHiddenPaths.value)
 })
 
 // Use exactly the visible navigation, including the personal section only when shown.
@@ -1041,7 +1045,7 @@ const searchNavItems = computed(() => isAdmin.value ? [
   ...adminNavItems.value,
   ...(authStore.isSimpleMode ? [] : personalNavItems.value)
 ] : showCustomerNavigation.value ? [
-  ...(authStore.isObserver ? [{ path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon }] : []),
+  ...(authStore.isObserver && sidebarMenuVisible('/admin/accounts') ? [{ path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon }] : []),
   ...customerNavSections.value.map(section => ({
     path: `#customer-${section.id}`, label: section.label, expandOnly: true, children: section.items
   }))

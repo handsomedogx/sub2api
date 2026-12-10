@@ -628,7 +628,9 @@ export default {
 
   // Shared keys for channel monitor (admin + user views)
   monitorCommon: {
-    cacheRateShort: "缓存率 · 24h",
+    cacheWindowSaveFailed: "保存缓存率统计窗口失败",
+    cacheRateWindow: "缓存率",
+    cacheRateShort: "缓存率 · {window}",
     probeSource: "测试来源",
     groupSource: "站内分组",
     externalSource: "外部 URL / API Key",
@@ -640,8 +642,7 @@ export default {
     modelsLoadError: "模型列表加载失败",
     modelsEmpty: "该分组暂无可用模型",
     modelUnavailable: "当前不可用",
-    cacheRate24h: "缓存率 · 近24小时",
-    cacheRate24hHint: "按绑定分组近24小时的使用记录汇总：缓存读取 Token ÷（输入 Token + 缓存读取 Token + 缓存写入 Token）。无记录、无输入 Token 或未绑定分组时显示 —。",
+    cacheRateHint: "按绑定分组近 {hours} 小时的使用记录汇总：缓存读取 Token ÷（输入 Token + 缓存读取 Token + 缓存写入 Token）。无记录、无输入 Token 或未绑定分组时显示 —。",
     status: {
       operational: '正常',
       degraded: '降级',

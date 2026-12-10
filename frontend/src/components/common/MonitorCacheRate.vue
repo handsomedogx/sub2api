@@ -1,12 +1,13 @@
 <template>
-  <span class="tabular-nums" :style="colorStyle" :title="t('monitorCommon.cacheRate24hHint')">{{ splitUnit ? label.replace(/%$/, '') : label }}<span v-if="splitUnit && label.endsWith('%')" class="ml-0.5 text-base font-semibold">%</span></span>
+  <span class="tabular-nums" :style="colorStyle" :title="t('monitorCommon.cacheRateHint', { hours: cacheWindow === '24h' ? 24 : 1 })">{{ splitUnit ? label.replace(/%$/, '') : label }}<span v-if="splitUnit && label.endsWith('%')" class="ml-0.5 text-base font-semibold">%</span></span>
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { hslForPct } from '@/composables/useChannelMonitorFormat'
-const props = defineProps<{ value?: number | null; splitUnit?: boolean; colored?: boolean }>()
+const props = defineProps<{ value?: number | null; window?: '1h' | '24h'; splitUnit?: boolean; colored?: boolean }>()
 const { t } = useI18n()
+const cacheWindow = computed(() => props.window ?? '1h')
 const colorStyle = computed(() => {
   if (!props.colored) return undefined
   const rate = props.value

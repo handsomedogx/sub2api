@@ -38,9 +38,10 @@ func (s *ChannelMonitorService) BatchMonitorStatusSummary(
 		availMap = map[int64][]*ChannelMonitorAvailability{}
 	}
 
-	rates := map[int64]float64{}
+	cacheWindow := normalizeMonitorCacheWindow(s.probeRuntime(ctx).CacheRateWindow)
+	rates := map[int64]MonitorUsageCacheRates{}
 	if repo, ok := s.repo.(interface {
-		MonitorUsageCacheRates(context.Context, []int64, time.Time) (map[int64]float64, error)
+		MonitorUsageCacheRates(context.Context, []int64, time.Time) (map[int64]MonitorUsageCacheRates, error)
 	}); ok {
 		readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
@@ -58,9 +59,13 @@ func (s *ChannelMonitorService) BatchMonitorStatusSummary(
 			primaryByID[id],
 			extrasByID[id],
 		)
+		summary := out[id]
+		summary.CacheRateWindow = cacheWindow
+		out[id] = summary
 		if rate, ok := rates[id]; ok {
 			summary := out[id]
-			summary.CacheRate24h = &rate
+			summary.CacheRate1h = rate.OneHour
+			summary.CacheRate24h = rate.Day
 			out[id] = summary
 		}
 	}
@@ -256,6 +261,8 @@ func buildUserViewFromSummary(
 		GroupName:        m.GroupName,
 		PrimaryModel:     m.PrimaryModel,
 		PrimaryStatus:    summary.PrimaryStatus,
+		CacheRateWindow:  summary.CacheRateWindow,
+		CacheRate1h:      summary.CacheRate1h,
 		CacheRate24h:     summary.CacheRate24h,
 		PrimaryLatencyMs: summary.PrimaryLatencyMs,
 		Availability7d:   summary.Availability7d,

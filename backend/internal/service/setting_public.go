@@ -235,6 +235,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyChannelMonitorDefaultIntervalSeconds,
 		SettingKeyChannelMonitorHideThroughput,
 		SettingKeyChannelMonitorShowQuota,
+		SettingKeySidebarHiddenMenuItems,
 		SettingKeyChannelMonitorHideUserRanking,
 		SettingKeyAvailableChannelsEnabled,
 		SettingKeyPelicanShowcaseEnabled,
@@ -379,6 +380,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ChannelMonitorDefaultIntervalSeconds: parseChannelMonitorInterval(settings[SettingKeyChannelMonitorDefaultIntervalSeconds]),
 		ChannelMonitorHideThroughput:         !isFalseSettingValue(settings[SettingKeyChannelMonitorHideThroughput]),
 		ChannelMonitorShowQuota:              settings[SettingKeyChannelMonitorShowQuota] == "true",
+		SidebarHiddenMenuItems:               publicSidebarHiddenMenuItems(parseSidebarHiddenMenuItems(settings[SettingKeySidebarHiddenMenuItems])),
 		ChannelMonitorHideUserRanking:        isTrueSettingValue(settings[SettingKeyChannelMonitorHideUserRanking]),
 
 		AvailableChannelsEnabled: settings[SettingKeyAvailableChannelsEnabled] == "true",
@@ -458,6 +460,7 @@ func clampChannelMonitorInterval(v int) int {
 // ChannelMonitorRuntime is the lightweight view of the channel monitor feature
 // consumed by the runner, V2 aggregator, and user-facing handlers.
 type ChannelMonitorRuntime struct {
+	CacheRateWindow        string
 	Enabled                bool
 	Mode                   string // ChannelMonitorModeV1, ChannelMonitorModeV2 or ChannelMonitorModeV3
 	DefaultIntervalSeconds int
@@ -510,6 +513,7 @@ func (s *SettingService) GetChannelMonitorRuntime(ctx context.Context) ChannelMo
 		SettingKeyChannelMonitorDefaultIntervalSeconds,
 		SettingKeyChannelMonitorHideThroughput,
 		SettingKeyChannelMonitorShowQuota,
+		SettingKeyChannelMonitorCacheWindow,
 		SettingKeyChannelMonitorHideUserRanking,
 	})
 	if err != nil {
@@ -526,6 +530,7 @@ func (s *SettingService) GetChannelMonitorRuntime(ctx context.Context) ChannelMo
 		DefaultIntervalSeconds: parseChannelMonitorInterval(vals[SettingKeyChannelMonitorDefaultIntervalSeconds]),
 		HideThroughput:         !isFalseSettingValue(vals[SettingKeyChannelMonitorHideThroughput]),
 		ShowQuota:              vals[SettingKeyChannelMonitorShowQuota] == "true",
+		CacheRateWindow:        normalizeMonitorCacheWindow(vals[SettingKeyChannelMonitorCacheWindow]),
 		HideUserRanking:        isTrueSettingValue(vals[SettingKeyChannelMonitorHideUserRanking]),
 	}
 }
@@ -649,6 +654,7 @@ func (s *SettingService) IsUserUsageCacheRateVisible(ctx context.Context) bool {
 // A unit test diffs this struct's JSON keys against dto.PublicSettings to catch
 // drift automatically (see setting_service_injection_test.go).
 type PublicSettingsInjectionPayload struct {
+	SidebarHiddenMenuItems              []string                 `json:"sidebar_hidden_menu_items"`
 	RegistrationEnabled                 bool                     `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                     `json:"email_verify_enabled"`
 	RegistrationEmailSuffixWhitelist    []string                 `json:"registration_email_suffix_whitelist"`
@@ -829,6 +835,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ChannelMonitorDefaultIntervalSeconds:  settings.ChannelMonitorDefaultIntervalSeconds,
 		ChannelMonitorHideThroughput:          settings.ChannelMonitorHideThroughput,
 		ChannelMonitorShowQuota:               settings.ChannelMonitorShowQuota,
+		SidebarHiddenMenuItems:                settings.SidebarHiddenMenuItems,
 		ChannelMonitorHideUserRanking:         settings.ChannelMonitorHideUserRanking,
 		AvailableChannelsEnabled:              settings.AvailableChannelsEnabled,
 		PelicanShowcaseEnabled:                settings.PelicanShowcaseEnabled,
@@ -974,4 +981,11 @@ func parseCustomMenuItemURLs(raw string) []string {
 		}
 	}
 	return urls
+}
+
+func normalizeMonitorCacheWindow(value string) string {
+	if value == "24h" {
+		return "24h"
+	}
+	return "1h"
 }

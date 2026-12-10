@@ -15,6 +15,7 @@ import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vu
 import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
 import ThemeCustomizer from "@/components/admin/theme/ThemeCustomizer.vue";
+import SidebarMenuSettings from "@/components/settings/SidebarMenuSettings.vue";
 
 enableAutoUnmount(afterEach);
 
@@ -1183,6 +1184,22 @@ describe("admin SettingsView payment visible method controls", () => {
     // Saving system settings must not overwrite what the Smart Ops page saved.
     expect(payload).not.toHaveProperty("pelican_showcase_enabled");
     expect(payload).not.toHaveProperty("pelican_showcase_config");
+    wrapper.unmount();
+  });
+
+  it("loads and saves sidebar menu preferences alongside the existing smart operations choices", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, sidebar_hidden_menu_items: ['/connect', '/future-menu'], smart_ops_hidden_menu_items: ['/admin/qqbot/overview'] });
+    const wrapper = mountView();
+    await flushPromises();
+    const panel = wrapper.getComponent(SidebarMenuSettings);
+    expect(panel.props('modelValue')).toEqual(['/connect', '/future-menu']);
+    expect(panel.props('smartOpsHidden')).toEqual(['/admin/qqbot/overview']);
+    panel.vm.$emit('update:modelValue', ['/billing', '/future-menu']);
+    panel.vm.$emit('update:smartOpsHidden', []);
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({ sidebar_hidden_menu_items: ['/billing', '/future-menu'], smart_ops_hidden_menu_items: [] });
+    expect(panel.props('modelValue')).toEqual(['/billing', '/future-menu']);
     wrapper.unmount();
   });
 

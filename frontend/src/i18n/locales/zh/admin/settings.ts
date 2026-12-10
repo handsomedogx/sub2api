@@ -24,6 +24,12 @@ export default {
           enabled: '允许 API Key 同时使用多个分组',
         },
 
+        sidebarMenus: {
+          showMatches: '显示筛选结果', hideMatches: '隐藏筛选结果',
+          title: '侧边栏菜单', user: '用户菜单', admin: '管理菜单', custom: '自定义菜单',
+          search: '搜索菜单名称或路径', alwaysVisible: '始终显示',
+          hint: '保存后对所有用户与管理员生效。仅控制菜单显示，不停用功能或改变访问权限；系统设置入口始终保留。'
+        },
         smartOpsSidebar: {
           title: '智能运维侧边栏',
           description: '选择侧边栏中展示的智能运维入口。保存后对所有管理员生效；仅隐藏菜单，不会停止后台任务、修改功能配置或禁止直接访问页面。',

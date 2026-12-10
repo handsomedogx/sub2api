@@ -113,23 +113,33 @@ func (r *monitorCacheRateRepo) ListLatestForMonitorIDs(context.Context, []int64)
 func (r *monitorCacheRateRepo) ComputeAvailabilityForMonitors(context.Context, []int64, int) (map[int64][]*ChannelMonitorAvailability, error) {
 	return nil, nil
 }
-func (r *monitorCacheRateRepo) MonitorUsageCacheRates(context.Context, []int64, time.Time) (map[int64]float64, error) {
+func (r *monitorCacheRateRepo) MonitorUsageCacheRates(context.Context, []int64, time.Time) (map[int64]MonitorUsageCacheRates, error) {
 	if r.fail {
 		return nil, errors.New("usage query failed")
 	}
-	return map[int64]float64{1: 0, 2: 0.8}, nil
+	zero, hourly, daily := 0.0, 0.8, 0.4
+	return map[int64]MonitorUsageCacheRates{1: {OneHour: &zero, Day: &zero}, 2: {OneHour: &hourly, Day: &daily}}, nil
 }
 func TestChannelMonitorUsageCacheRateKeepsUnknownDistinctFromZero(t *testing.T) {
 	repo := &monitorCacheRateRepo{}
 	svc := NewChannelMonitorService(repo, nil)
 	result := svc.BatchMonitorStatusSummary(context.Background(), []int64{1, 2, 3}, nil, nil)
-	require.NotNil(t, result[1].CacheRate24h)
-	require.Zero(t, *result[1].CacheRate24h)
-	require.InDelta(t, 0.8, *result[2].CacheRate24h, 0.0001)
+	require.NotNil(t, result[1].CacheRate1h)
+	require.Zero(t, *result[1].CacheRate1h)
+	require.InDelta(t, 0.8, *result[2].CacheRate1h, 0.0001)
+	require.Nil(t, result[3].CacheRate1h)
+	require.InDelta(t, 0.4, *result[2].CacheRate24h, 0.0001)
 	require.Nil(t, result[3].CacheRate24h)
+	svc.SetRuntimeReader(channelMonitorRuntimeStub{rt: ChannelMonitorRuntime{CacheRateWindow: "24h"}})
+	result = svc.BatchMonitorStatusSummary(context.Background(), []int64{1, 2, 3}, nil, nil)
+	require.Equal(t, "24h", result[2].CacheRateWindow)
+	view := buildUserViewFromSummary(&ChannelMonitor{ID: 2}, result[2], nil, nil)
+	require.Equal(t, "24h", view.CacheRateWindow)
+	require.InDelta(t, 0.8, *view.CacheRate1h, 0.0001)
+	require.InDelta(t, 0.4, *view.CacheRate24h, 0.0001)
 	repo.fail = true
 	result = svc.BatchMonitorStatusSummary(context.Background(), []int64{1}, nil, nil)
-	require.Nil(t, result[1].CacheRate24h)
+	require.Nil(t, result[1].CacheRate1h)
 }
 
 type groupModelAccountRepo struct {

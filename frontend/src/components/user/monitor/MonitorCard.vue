@@ -62,8 +62,8 @@
         stacked
       />
       <div class="min-w-0 border-l border-gray-100 pl-4 dark:border-dark-700/60" data-testid="monitor-cache-rate">
-        <div class="text-[11px] uppercase tracking-widest text-gray-400">{{ t('monitorCommon.cacheRateShort') }}</div>
-        <MonitorCacheRate :value="item.cache_rate_24h" colored split-unit class="mt-2 block text-3xl font-bold leading-none" />
+        <div class="text-[11px] uppercase tracking-widest text-gray-400">{{ t('monitorCommon.cacheRateShort', { window: cacheWindow.toUpperCase() }) }}</div>
+        <MonitorCacheRate :window="cacheWindow" :value="cacheWindow === '24h' ? item.cache_rate_24h : item.cache_rate_1h" colored split-unit class="mt-2 block text-3xl font-bold leading-none" />
       </div>
       <div v-if="extraModelsCountLabel" class="col-span-2 -mt-3 text-right text-[11px] text-gray-400">{{ extraModelsCountLabel }}</div>
     </div>
@@ -117,6 +117,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const cacheWindow = computed(() => props.item.cache_rate_window === '24h' ? '24h' : '1h')
 const {
   statusLabel,
   statusBadgeClass,

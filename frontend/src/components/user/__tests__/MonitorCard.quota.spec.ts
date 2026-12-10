@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { UserMonitorView } from '@/api/channelMonitor'
 import MonitorCard from '../monitor/MonitorCard.vue'
@@ -53,9 +53,34 @@ function mountCard(item: UserMonitorView) {
   })
 }
 
+beforeEach(() => localStorage.clear())
+
 describe('MonitorCard quota snapshot visibility', () => {
+  it('keeps the one-hour cache rate when switching the availability window', async () => {
+    const wrapper = mountCard(makeItem({ cache_rate_1h: 0.837 }))
+    for (const window of ['7d', '15d', '30d'] as const) {
+      await wrapper.setProps({ window })
+      const cache = wrapper.get('[data-testid="monitor-cache-rate"]')
+      expect(cache.text()).toContain('monitorCommon.cacheRateShort')
+      expect(cache.get('.tabular-nums').text()).toBe('83.7%')
+      expect(cache.get('.tabular-nums').attributes('title')).toBe('monitorCommon.cacheRateHint')
+    }
+    wrapper.unmount()
+  })
+
+  it('follows the administrator window and ignores browser preferences without exposing a switch', async () => {
+    localStorage.setItem('channel-monitor-cache-window', '1h')
+    const wrapper = mountCard(makeItem({ cache_rate_window: '24h', cache_rate_1h: 0.2, cache_rate_24h: 0.8 }))
+    const cache = () => wrapper.get('[data-testid="monitor-cache-rate"] .tabular-nums')
+    expect(cache().text()).toBe('80.0%')
+    expect(wrapper.find('[data-testid="monitor-cache-window"]').exists()).toBe(false)
+    await wrapper.setProps({ item: makeItem({ cache_rate_window: '1h', cache_rate_1h: 0.2, cache_rate_24h: 0.8 }) })
+    expect(cache().text()).toBe('20.0%')
+    wrapper.unmount()
+  })
+
   it.each([0, 0.5, 1])('uses the availability text color for a cache rate of %s', async rate => {
-    const wrapper = mountCard(makeItem({ cache_rate_24h: rate }))
+    const wrapper = mountCard(makeItem({ cache_rate_1h: rate }))
     await wrapper.setProps({ availabilityValue: rate * 100 })
     const availability = wrapper.get('[data-testid="monitor-percentage-metrics"] .text-3xl')
     const cache = wrapper.get('[data-testid="monitor-cache-rate"] .text-3xl')
@@ -69,7 +94,7 @@ describe('MonitorCard quota snapshot visibility', () => {
     [0.837, '83.7%'],
     [1, '100%'],
   ])('displays the group usage cache rate %s as %s', (rate, label) => {
-    const wrapper = mountCard(makeItem({ cache_rate_24h: rate }))
+    const wrapper = mountCard(makeItem({ cache_rate_1h: rate }))
     expect(wrapper.get('[data-testid="monitor-cache-rate"] .tabular-nums').text()).toBe(label)
     wrapper.unmount()
   })

@@ -336,13 +336,15 @@ type SystemSettings struct {
 	AccountQuotaNotifyEmails        []NotifyEmailEntry `json:"account_quota_notify_emails"`
 
 	// Channel Monitor feature switch
-	ExcelBPSEnabled                      bool   `json:"excel_bps_enabled"`
-	ChannelMonitorEnabled                bool   `json:"channel_monitor_enabled"`
-	ChannelMonitorMode                   string `json:"channel_monitor_mode"`
-	ChannelMonitorDefaultIntervalSeconds int    `json:"channel_monitor_default_interval_seconds"`
-	ChannelMonitorHideThroughput         bool   `json:"channel_monitor_hide_throughput"`
-	ChannelMonitorShowQuota              bool   `json:"channel_monitor_show_quota"`
-	ChannelMonitorHideUserRanking        bool   `json:"channel_monitor_hide_user_ranking"`
+	ExcelBPSEnabled                      bool     `json:"excel_bps_enabled"`
+	ChannelMonitorEnabled                bool     `json:"channel_monitor_enabled"`
+	ChannelMonitorMode                   string   `json:"channel_monitor_mode"`
+	ChannelMonitorDefaultIntervalSeconds int      `json:"channel_monitor_default_interval_seconds"`
+	ChannelMonitorHideThroughput         bool     `json:"channel_monitor_hide_throughput"`
+	ChannelMonitorShowQuota              bool     `json:"channel_monitor_show_quota"`
+	SidebarHiddenMenuItems               []string `json:"sidebar_hidden_menu_items"`
+	ChannelMonitorCacheWindow            string   `json:"channel_monitor_cache_window"`
+	ChannelMonitorHideUserRanking        bool     `json:"channel_monitor_hide_user_ranking"`
 
 	// Grok model mapping policy (admin settings; empty account mapping falls back to these).
 	GrokDefaultTextModel                 string `json:"grok_default_text_model"`
@@ -503,12 +505,13 @@ type PublicSettings struct {
 	ExcelBPSEnabled     bool `json:"excel_bps_enabled"`
 	PrismBrowserEnabled bool `json:"prism_browser_enabled"`
 
-	ChannelMonitorEnabled                bool   `json:"channel_monitor_enabled"`
-	ChannelMonitorMode                   string `json:"channel_monitor_mode"`
-	ChannelMonitorDefaultIntervalSeconds int    `json:"channel_monitor_default_interval_seconds"`
-	ChannelMonitorHideThroughput         bool   `json:"channel_monitor_hide_throughput"`
-	ChannelMonitorShowQuota              bool   `json:"channel_monitor_show_quota"`
-	ChannelMonitorHideUserRanking        bool   `json:"channel_monitor_hide_user_ranking"`
+	ChannelMonitorEnabled                bool     `json:"channel_monitor_enabled"`
+	ChannelMonitorMode                   string   `json:"channel_monitor_mode"`
+	ChannelMonitorDefaultIntervalSeconds int      `json:"channel_monitor_default_interval_seconds"`
+	ChannelMonitorHideThroughput         bool     `json:"channel_monitor_hide_throughput"`
+	ChannelMonitorShowQuota              bool     `json:"channel_monitor_show_quota"`
+	SidebarHiddenMenuItems               []string `json:"sidebar_hidden_menu_items"`
+	ChannelMonitorHideUserRanking        bool     `json:"channel_monitor_hide_user_ranking"`
 
 	AvailableChannelsEnabled bool `json:"available_channels_enabled"`
 	PelicanShowcaseEnabled   bool `json:"pelican_showcase_enabled"`

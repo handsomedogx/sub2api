@@ -32,6 +32,7 @@
         class="w-40"
         @change="$emit('reload')"
       />
+      <MonitorCacheWindow v-model="cacheWindow" />
     </div>
 
     <!-- Right: Actions -->
@@ -64,6 +65,7 @@
 </template>
 
 <script setup lang="ts">
+import MonitorCacheWindow from '@/components/common/MonitorCacheWindow.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Provider } from '@/api/admin/channelMonitor'
@@ -95,6 +97,7 @@ defineEmits<{
   (e: 'search-input'): void
 }>()
 
+const cacheWindow = defineModel<'1h' | '24h'>('cacheWindow', { default: '1h' })
 const search = defineModel<string>('search', { required: true })
 const provider = defineModel<Provider | ''>('provider', { required: true })
 const enabled = defineModel<'' | 'true' | 'false'>('enabled', { required: true })
