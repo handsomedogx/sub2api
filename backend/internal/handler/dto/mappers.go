@@ -130,6 +130,9 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 		t := k.Window7dStart.Add(service.RateLimitWindow7d)
 		out.Reset7dAt = &t
 	}
+	if k.TeamID != nil && !strings.HasPrefix(k.Key, "tk_") {
+		out.Key = ""
+	}
 	return out
 }
 
@@ -733,6 +736,7 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		requestedModel = l.Model
 	}
 	return UsageLog{
+		ImageFailureReason:        l.ImageFailureReason,
 		ID:                        l.ID,
 		UserID:                    l.UserID,
 		APIKeyID:                  l.APIKeyID,

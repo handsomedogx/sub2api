@@ -807,6 +807,8 @@ const purchaseNavLabel = computed(() => {
 })
 const summaryPurchaseLabel = computed(() => resolveSiteBillingMode(appStore.cachedPublicSettings) === 'subscription_only' ? t('nav.subscribe') : t('nav.recharge'))
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
+const flagAgentReseller = makeSidebarFlag(FeatureFlags.agentReseller)
+const flagAffiliateOrAgent = () => flagAffiliate() || flagAgentReseller()
 const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
 const flagSupportTickets = makeSidebarFlag(FeatureFlags.supportTickets)
@@ -831,6 +833,8 @@ function buildSelfNavSections(withDashboard: boolean): NavSection[] {
       items: [
         ...(withDashboard ? [{ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon }] : []),
         { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
+ {path:'/my-sites',label:t('companySites.title'),icon:UsersIcon,hideInSimpleMode:true,featureFlag:()=>appStore.cachedPublicSettings?.subsites_enabled===true&&!appStore.cachedPublicSettings?.subsite_id},
+ {path:'/teams',label:t('teams.title'),icon:UsersIcon,hideInSimpleMode:true,featureFlag:()=>appStore.cachedPublicSettings?.teams_enabled===true},
         { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: !authStore.isObserver },
         { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
         { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
@@ -841,6 +845,7 @@ function buildSelfNavSections(withDashboard: boolean): NavSection[] {
       label: t('nav.customerTools'),
       items: [
         ...(hasRoute('/connect') ? [{ path: '/connect', label: t('nav.customerConnect'), icon: ChannelIcon }] : []),
+        ...(hasRoute('/video-tasks') && !authStore.isAdmin && !authStore.isObserver ? [{ path: '/video-tasks', label: t('videoTasks.title'), icon: BatchImageIcon }] : []),
         { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
         { path: '/pelican-showcase', label: t('nav.pelicanShowcase'), icon: PelicanIcon, featureFlag: flagPelicanShowcase },
         { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
@@ -860,9 +865,8 @@ function buildSelfNavSections(withDashboard: boolean): NavSection[] {
         { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
         { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
         { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
-        { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
         { path: '/lottery', label: t('lottery.title'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: makeSidebarFlag(FeatureFlags.lottery) },
-        { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
+        { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliateOrAgent },
       ],
     },
     {
@@ -929,6 +933,7 @@ const adminNavItems = computed((): NavItem[] => {
   const baseItems: NavItem[] = [
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
     { path: '/admin/ops', label: t('nav.ops'), icon: OpsMonitoringIcon, featureFlag: flagOpsMonitoring },
+    { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon, noticeId: NEW_FEATURE_NOTICES.loadBalancer },
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
     {
@@ -984,8 +989,9 @@ const adminNavItems = computed((): NavItem[] => {
       icon: UsersIcon,
       hideInSimpleMode: true,
       expandOnly: true,
-      featureFlag: flagAffiliate,
+      featureFlag: flagAffiliateOrAgent,
       children: [
+        { path: '/admin/affiliates/agents', label: t('nav.agentReseller'), icon: UsersIcon, featureFlag: flagAgentReseller, noticeId: NEW_FEATURE_NOTICES.agentReseller },
         { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: UsersIcon },
         { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: OrderIcon },
         { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
@@ -1028,6 +1034,7 @@ const adminNavItems = computed((): NavItem[] => {
     return filterSidebarMenus(filtered, sidebarHiddenPaths.value)
   }
 
+  visible.push({path:'/admin/collaboration',label:t('companySites.adminTitle'),icon:UsersIcon,noticeId:NEW_FEATURE_NOTICES.companyCollaboration})
   visible.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
   for (const cm of customMenuItemsForAdmin.value) {
     visible.push({

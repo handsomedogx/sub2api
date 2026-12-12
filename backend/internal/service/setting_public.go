@@ -154,8 +154,10 @@ func (s *SettingService) GetFrontendURL(ctx context.Context) string {
 }
 
 // GetPublicSettings 获取公开设置（无需登录）
-func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings, error) {
+func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSettings, error) {
 	keys := []string{
+		SettingKeyTeamsEnabled,
+		"subsites_enabled",
 		SettingKeyRegistrationEnabled,
 		SettingKeyEmailVerifyEnabled,
 		SettingKeyForceEmailOnThirdPartySignup,
@@ -247,6 +249,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeySupportTicketEnabled,
 		SettingKeyLotteryEnabled,
 		SettingKeyAffiliateEnabled,
+		SettingKeyAgentResellerEnabled,
 		SettingKeyRiskControlEnabled,
 		SettingKeyAllowUserViewErrorRequests,
 		SettingKeyUsageShowLongContextBadge,
@@ -314,6 +317,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 	}
 
 	return &PublicSettings{
+		TeamsEnabled:                        settings[SettingKeyTeamsEnabled] == "true",
+		SubsitesEnabled:                     settings["subsites_enabled"] == "true",
 		RegistrationEnabled:                 settings[SettingKeyRegistrationEnabled] == "true",
 		EmailVerifyEnabled:                  emailVerifyEnabled,
 		ForceEmailOnThirdPartySignup:        settings[SettingKeyForceEmailOnThirdPartySignup] == "true",
@@ -395,7 +400,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SupportTicketEnabled:    settings[SettingKeySupportTicketEnabled] == "true",
 		LotteryEnabled:          settings[SettingKeyLotteryEnabled] == "true",
 
-		AffiliateEnabled: settings[SettingKeyAffiliateEnabled] == "true",
+		AffiliateEnabled:     settings[SettingKeyAffiliateEnabled] == "true",
+		AgentResellerEnabled: settings[SettingKeyAgentResellerEnabled] == "true",
 
 		RiskControlEnabled: settings[SettingKeyRiskControlEnabled] == "true",
 
@@ -655,6 +661,9 @@ func (s *SettingService) IsUserUsageCacheRateVisible(ctx context.Context) bool {
 // drift automatically (see setting_service_injection_test.go).
 type PublicSettingsInjectionPayload struct {
 	SidebarHiddenMenuItems              []string                 `json:"sidebar_hidden_menu_items"`
+	TeamsEnabled                        bool                     `json:"teams_enabled"`
+	SubsitesEnabled                     bool                     `json:"subsites_enabled"`
+	SubsiteID                           *int64                   `json:"subsite_id,omitempty"`
 	RegistrationEnabled                 bool                     `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                     `json:"email_verify_enabled"`
 	RegistrationEmailSuffixWhitelist    []string                 `json:"registration_email_suffix_whitelist"`
@@ -744,6 +753,7 @@ type PublicSettingsInjectionPayload struct {
 	SupportTicketEnabled                  bool `json:"support_ticket_enabled"`
 	LotteryEnabled                        bool `json:"lottery_enabled"`
 	AffiliateEnabled                      bool `json:"affiliate_enabled"`
+	AgentResellerEnabled                  bool `json:"agent_reseller_enabled"`
 	RiskControlEnabled                    bool `json:"risk_control_enabled"`
 	AllowUserViewErrorRequests            bool `json:"allow_user_view_error_requests"`
 	UsageShowLongContextBadge             bool `json:"usage_show_long_context_badge"`
@@ -767,6 +777,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 	}
 
 	return &PublicSettingsInjectionPayload{
+		TeamsEnabled: settings.TeamsEnabled, SubsitesEnabled: settings.SubsitesEnabled, SubsiteID: settings.SubsiteID,
 		RegistrationEnabled:                 settings.RegistrationEnabled,
 		EmailVerifyEnabled:                  settings.EmailVerifyEnabled,
 		RegistrationEmailSuffixWhitelist:    settings.RegistrationEmailSuffixWhitelist,
@@ -847,6 +858,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		SupportTicketEnabled:                  settings.SupportTicketEnabled,
 		LotteryEnabled:                        settings.LotteryEnabled,
 		AffiliateEnabled:                      settings.AffiliateEnabled,
+		AgentResellerEnabled:                  settings.AgentResellerEnabled,
 		RiskControlEnabled:                    settings.RiskControlEnabled,
 		AllowUserViewErrorRequests:            settings.AllowUserViewErrorRequests,
 		UsageShowLongContextBadge:             settings.UsageShowLongContextBadge,

@@ -187,8 +187,9 @@ export default {
         affiliate: {
           title: 'Affiliate (Invite Rebate)',
           description: 'Existing users invite new ones; the inviter earns a percentage rebate on the invitee’s recharges. Disabled by default.',
+          agentReseller: 'Enable agent consumption commission',
           enabled: 'Enable Affiliate',
-          enabledHint: 'When off, the affiliate menu is hidden, the aff parameter is ignored at signup, and new recharges generate no rebate. Existing rebate balances can still be transferred.',
+          enabledHint: 'When off, new recharges generate no rebate. Existing rebate balances remain transferable. Agent consumption commissions and agent invitation links are controlled independently.',
           adminRechargeRebate: 'Rebate Admin Deposits',
           adminRechargeRebateHint: 'When enabled, balance added through User Management > Deposit generates affiliate rebates. Setting a balance or withdrawing funds does not.',
           rebateRate: 'Global Rebate Rate',
@@ -199,6 +200,7 @@ export default {
           durationDaysDesc: 'Rebate relationship expires after this many days since invitee registration. 0 = permanent.',
           perInviteeCap: 'Per-Invitee Rebate Cap',
           perInviteeCapDesc: 'Maximum total rebate from a single invitee. 0 = no limit.',
+          agentResellerHint: 'Independent of recharge rebates. Agents set customer prices for assigned groups; administrators record settlement for balance usage commission.',
           customUsers: {
             title: 'Per-User Overrides',
             description: 'Set a custom invite code or exclusive rebate rate for specific users. Lists only users that have an override applied.',
@@ -572,6 +574,7 @@ export default {
         accountSchedulingThresholdsRangeHint: 'Integer 1–100 (percent). OpenAI/Anthropic/Grok only.'
       },
       upstreamBillingProbe: {
+        balanceRecoveryHint: 'API key channels blocked by a balance-related 403 recover after the next successful check confirms usable funds. Scheduled checks require both global and account detection switches; manual checks can also recover the account. Manual scheduling pauses, other errors and legacy disabled accounts are preserved.',
         title: 'Upstream Declaration Auto Detection',
         description: 'Periodically retrieve the rates and balances declared by upstream Sub2API sites. Account rates change only when the separate sync switch is enabled.',
         enabled: 'Enable global auto detection',

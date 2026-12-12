@@ -187,8 +187,9 @@ export default {
         affiliate: {
           title: '邀请返利',
           description: '老用户邀请新用户注册，新用户充值后老用户按比例获得返利额度。默认关闭。',
+          agentReseller: '启用代理商消费分润',
           enabled: '启用邀请返利',
-          enabledHint: '关闭后用户菜单中的邀请页面入口隐藏、注册时忽略邀请码、新充值不再产生返利。已有返利额度仍可转入余额。',
+          enabledHint: '关闭后新充值不再产生返利，已有返利额度仍可转入余额。代理商消费分润独立控制，仍可使用代理商邀请链接。',
           adminRechargeRebate: '管理员充值参与返利',
           adminRechargeRebateHint: '开启后，通过“用户管理 > 充值”增加的余额会产生邀请返利；设置余额和扣款不参与返利。',
           rebateRate: '全局返利比例',
@@ -199,6 +200,7 @@ export default {
           durationDaysDesc: '被邀请用户注册后多少天内的充值产生返利。0 = 永久有效。',
           perInviteeCap: '单人返利上限',
           perInviteeCapDesc: '每个被邀请用户最多产生的返利总额。0 = 无上限。',
+          agentResellerHint: '与邀请充值返佣独立。代理商可调整已授权分组的客户售价，余额消费分润由管理员登记结算。',
           customUsers: {
             title: '专属用户配置',
             description: '为指定用户设置专属邀请码或专属返利比例。仅展示已设置过专属配置的用户。',
@@ -565,6 +567,7 @@ export default {
         accountSchedulingThresholdsRangeHint: '整数 1–100（百分比）。仅 OpenAI / Anthropic / Grok。'
       },
       upstreamBillingProbe: {
+        balanceRecoveryHint: '渠道 API Key 因余额不足 403 停用后，下一次成功检测到可用余额会自动恢复。自动检测需同时开启全局和账号开关；手动检测也可恢复。人工关闭调度、其他错误或旧版已停用账号不会自动开启。',
         title: '上游渠道声明自动探测',
         description: '定期获取 API Key 账号所连接上游 Sub2API 站点声明的计费倍率与余额；只有另行开启“同步上游声明倍率”的账号才会更新账号倍率。',
         enabled: '启用全局自动探测',
