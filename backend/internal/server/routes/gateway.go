@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -182,11 +184,23 @@ func RegisterGatewayRoutes(
 			},
 		})
 	}
+	dispatchOpenAIVideoLookup := func(c *gin.Context, platform, suffix string) bool {
+		if !strings.HasSuffix(c.FullPath(), suffix) || (platform != service.PlatformOpenAI && platform != service.PlatformQwen && platform != service.PlatformComposite) {
+			return false
+		}
+		if service.IsOpenAIVideoTaskID(c.Param("request_id")) {
+			h.OpenAIGateway.OpenAIVideoLookup(c)
+			return true
+		}
+		if platform == service.PlatformComposite {
+			return false // A non-proxy ID may belong to a Grok task.
+		}
+		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "Video request not found"}})
+		return true
+	}
 	videoStatusHandler := func(c *gin.Context) {
 		platform := getGroupPlatform(c)
-		if (platform == service.PlatformOpenAI || platform == service.PlatformComposite || platform == service.PlatformQwen) &&
-			strings.HasSuffix(c.FullPath(), "/videos/:request_id") && service.IsOpenAIVideoTaskID(c.Param("request_id")) {
-			h.OpenAIGateway.OpenAIVideoLookup(c)
+		if dispatchOpenAIVideoLookup(c, platform, "/videos/:request_id") {
 			return
 		}
 		if platform == service.PlatformMiniMax {
@@ -210,9 +224,7 @@ func RegisterGatewayRoutes(
 	}
 	videoContentHandler := func(c *gin.Context) {
 		platform := getGroupPlatform(c)
-		if (platform == service.PlatformOpenAI || platform == service.PlatformComposite || platform == service.PlatformQwen) &&
-			strings.HasSuffix(c.FullPath(), "/videos/:request_id/content") && service.IsOpenAIVideoTaskID(c.Param("request_id")) {
-			h.OpenAIGateway.OpenAIVideoLookup(c)
+		if dispatchOpenAIVideoLookup(c, platform, "/videos/:request_id/content") {
 			return
 		}
 		if platform == service.PlatformMiniMax {
@@ -447,11 +459,13 @@ func RegisterGatewayRoutes(
 			h.Gateway.XSearch(c)
 		})
 
-		// DeepSeek 独立工具接口（DeepSeek 平台专属）：/v1/tools/* 与 /v1/files*。
+		// DeepSeek 工具专属；OpenAI 分组共用 Files 路由，存储和账号能力分离。
 		// 与既有路由无冲突（蓝图 §1 已核）；只挂 /v1 组，不加根路径别名。
 		deepseekToolsGate := func(handler gin.HandlerFunc) gin.HandlerFunc {
 			return func(c *gin.Context) {
-				if platform := getGroupPlatform(c); platform != service.PlatformDeepseek && platform != service.PlatformComposite {
+				platform := getGroupPlatform(c)
+				openAIFiles := platform == service.PlatformOpenAI && strings.HasPrefix(c.FullPath(), "/v1/files") && !service.IsDeepseekFilesAnthropicRequest(c)
+				if !openAIFiles && platform != service.PlatformDeepseek && platform != service.PlatformComposite {
 					service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
 					response := gin.H{"error": gin.H{"type": "not_found_error", "message": "DeepSeek tools API is not supported for this platform"}}
 					if strings.HasPrefix(c.FullPath(), "/v1/files") && service.IsDeepseekFilesAnthropicRequest(c) {
@@ -503,6 +517,7 @@ func RegisterGatewayRoutes(
 			chat := handler.SelectGeminiChatCompletionsHandler(getGroupPlatform(c), h.OpenAIGateway, h.Gateway)
 			handler.ServeGeminiViaChatCompletions(c, chat)
 		})
+		gemini.POST("/interactions", h.Gateway.GeminiV1BetaInteractions)
 		// 显式上下文缓存：网关自管资源 ID 与账号绑定，list/get 只读本地记录。
 		gemini.POST("/cachedContents", h.Gateway.GeminiCachedContentsCreate)
 		gemini.GET("/cachedContents", h.Gateway.GeminiCachedContentsList)
@@ -831,7 +846,8 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver,
 			c.Next()
 			return
 		}
-		if c.Request == nil || c.Request.Method == http.MethodGet {
+		if c.Request == nil || c.Request.Method == http.MethodGet || middleware.IsExplicitVideoUpload(c) ||
+			(c.Request.Method == http.MethodDelete && c.FullPath() == "/v1/files/:file_id" && strings.HasPrefix(c.Param("file_id"), "file-cvx-")) {
 			done()
 			c.Next()
 			return
@@ -936,6 +952,17 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver,
 					return
 				}
 			}
+			// Only our reserved file namespace narrows an unbound mixed pool.
+			// Native Files, client video and user-defined functions stay untouched.
+			if decision.TargetPlatform == "" && len(decision.CandidatePlatforms) != 0 &&
+				(routePath == "/v1/responses" || routePath == "/responses" || routePath == "/backend-api/codex/responses") &&
+				openaivideo.HasBridgeFileReference(body) {
+				if !slices.Contains(decision.CandidatePlatforms, service.PlatformOpenAI) {
+					writeCompositeRouteAdmissionError(c, http.StatusBadRequest, fmt.Sprintf("Model %q has no OpenAI account in this composite group to support video_read", model))
+					return
+				}
+				decision.CandidatePlatforms = []string{service.PlatformOpenAI}
+			}
 			if decision.Matched {
 				c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), decision))
 				if upstreamModel := strings.TrimSpace(decision.UpstreamModel); upstreamModel != "" && upstreamModel != model && gjson.ValidBytes(body) {
@@ -959,6 +986,18 @@ func compositeGeminiTargetPlatformMiddleware(resolver *service.CompositeRouteRes
 		apiKey, ok := middleware.GetAPIKeyFromContext(c)
 		if ok && apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
 			model := compositeGeminiModelFromParams(c)
+			if model == "" && c.Request != nil && (c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut || c.Request.Method == http.MethodPatch) {
+				body, err := pkghttputil.ReadRequestBodyWithPrealloc(c.Request)
+				if err != nil {
+					if middleware.RejectRequestBodyReadError(c, err) {
+						return
+					}
+					middleware.AbortWithRequestBodyReadFailure(c, "middleware.composite_gemini_route", err)
+					return
+				}
+				requestmodel.ResetRequestBody(c.Request, body)
+				model = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(requestmodel.FromBodyForRoute(c.FullPath(), c.GetHeader("Content-Type"), body)), "models/"))
+			}
 			if model != "" {
 				decision, err := resolver.Resolve(c.Request.Context(), apiKey.Group.ID, model, service.CompositeRouteEndpointGemini)
 				if err != nil {

@@ -10,17 +10,19 @@ import (
 )
 
 type bulkOpenAISettings struct {
-	requestTimezone         bool
-	excelBPS                bool
-	longContextBilling      bool
-	endpointCapabilities    bool
-	responsesMode           bool
-	capabilitiesIncludeChat bool
-	forcedResponsesMode     bool
+	requestTimezone                   bool
+	excelBPS                          bool
+	longContextBilling                bool
+	ignoreDefaultServiceTierDowngrade bool
+	endpointCapabilities              bool
+	responsesMode                     bool
+	azureHeaders                      bool
+	capabilitiesIncludeChat           bool
+	forcedResponsesMode               bool
 }
 
 func (s bulkOpenAISettings) any() bool {
-	return s.requestTimezone || s.excelBPS || s.longContextBilling || s.endpointCapabilities || s.responsesMode
+	return s.requestTimezone || s.excelBPS || s.longContextBilling || s.ignoreDefaultServiceTierDowngrade || s.endpointCapabilities || s.responsesMode || s.azureHeaders
 }
 
 func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISettings, error) {
@@ -47,6 +49,13 @@ func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISett
 		}
 	}
 
+	if _, exists := input.Extra[OpenAIIgnoreDefaultServiceTierDowngradeExtraKey]; exists {
+		settings.ignoreDefaultServiceTierDowngrade = true
+		if err := ValidateOpenAIIgnoreDefaultServiceTierDowngradeExtra(PlatformOpenAI, input.Extra); err != nil {
+			return settings, err
+		}
+	}
+
 	if raw, exists := input.Credentials[openAIEndpointCapabilitiesCredentialKey]; exists {
 		settings.endpointCapabilities = true
 		capabilities, includeChat, err := normalizeBulkOpenAIEndpointCapabilities(raw)
@@ -55,6 +64,13 @@ func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISett
 		}
 		settings.capabilitiesIncludeChat = includeChat
 		input.Credentials[openAIEndpointCapabilitiesCredentialKey] = capabilities
+	}
+
+	if _, exists := input.Extra[openAIAzureResponseHeadersKey]; exists {
+		if err := validateOpenAINativeHTTPOptions(PlatformOpenAI, AccountTypeAPIKey, input.Extra); err != nil {
+			return settings, err
+		}
+		settings.azureHeaders = true
 	}
 
 	if raw, exists := input.Extra[openai_compat.ExtraKeyResponsesMode]; exists {
@@ -232,7 +248,8 @@ func normalizeBulkOpenAIResponsesMode(raw any) (any, bool, error) {
 	switch openai_compat.ResponsesSupportMode(mode) {
 	case openai_compat.ResponsesSupportModeAuto:
 		return nil, false, nil
-	case openai_compat.ResponsesSupportModeForceResponses,
+	case openai_compat.ResponsesSupportModeFollowInbound,
+		openai_compat.ResponsesSupportModeForceResponses,
 		openai_compat.ResponsesSupportModeForceChatCompletions:
 		return mode, true, nil
 	default:
@@ -243,8 +260,16 @@ func normalizeBulkOpenAIResponsesMode(raw any) (any, bool, error) {
 func invalidBulkOpenAIResponsesMode() error {
 	return infraerrors.BadRequest(
 		"OPENAI_RESPONSES_MODE_INVALID",
-		"openai_responses_mode must be auto, force_responses, force_chat_completions, or null",
+		"openai_responses_mode must be auto, follow_inbound, force_responses, force_chat_completions, or null",
 	)
+}
+
+func validateOpenAITierEndpoint(credentials map[string]any) error {
+	baseURL, _ := credentials["base_url"].(string)
+	if !isCustomOpenAITierEndpoint(baseURL) {
+		return infraerrors.BadRequest("OPENAI_TIER_CUSTOM_ENDPOINT_REQUIRED", "ignoring default service_tier downgrade requires a custom HTTP(S) base URL")
+	}
+	return nil
 }
 
 func validateBulkOpenAISettingsTargets(
@@ -282,9 +307,24 @@ func validateBulkOpenAISettingsTargets(
 			}
 		}
 
-		if settings.endpointCapabilities || settings.responsesMode {
+		if settings.ignoreDefaultServiceTierDowngrade {
 			if account.Platform != PlatformOpenAI || account.Type != AccountTypeAPIKey {
-				return 0, invalidBulkOpenAITarget(accountID, "endpoint capabilities and Responses routing require an OpenAI API-key account")
+				return 0, invalidBulkOpenAITarget(accountID, "ignoring default service_tier downgrade requires an OpenAI API-key account")
+			}
+			if input.Extra[OpenAIIgnoreDefaultServiceTierDowngradeExtraKey] == true {
+				credentials := account.Credentials
+				if _, changed := input.Credentials["base_url"]; changed {
+					credentials = input.Credentials
+				}
+				if err := validateOpenAITierEndpoint(credentials); err != nil {
+					return 0, invalidBulkOpenAITarget(accountID, err.Error())
+				}
+			}
+		}
+
+		if settings.endpointCapabilities || settings.responsesMode || settings.azureHeaders {
+			if account.Platform != PlatformOpenAI || account.Type != AccountTypeAPIKey {
+				return 0, invalidBulkOpenAITarget(accountID, "endpoint capabilities, Responses routing and Azure headers require an OpenAI API-key account")
 			}
 		}
 

@@ -54,6 +54,11 @@ type AdminUser struct {
 	RestrictPublicGroups bool `json:"restrict_public_groups"`
 }
 
+type AdminAPIKey struct {
+	APIKey
+	AllowedAccountIDs []int64 `json:"allowed_account_ids"`
+}
+
 type APIKey struct {
 	ID          int64      `json:"id"`
 	UserID      int64      `json:"user_id"`
@@ -76,6 +81,8 @@ type APIKey struct {
 	ReasoningEffort   string            `json:"reasoning_effort"`
 	ContextTokenLimit int               `json:"context_token_limit"`
 	AllowLongContext  bool              `json:"allow_long_context"`
+
+	PelicanSelfTest bool `json:"pelican_self_test,omitempty"`
 
 	// CurrentConcurrency is the real-time active request count for this API key.
 	CurrentConcurrency int `json:"current_concurrency"`
@@ -136,6 +143,7 @@ type Group struct {
 	ImagePrice1K       *float64 `json:"image_price_1k"`
 	ImagePrice2K       *float64 `json:"image_price_2k"`
 	ImagePrice4K       *float64 `json:"image_price_4k"`
+	ImagePrice8K       *float64 `json:"image_price_8k"`
 	VideoPrice480P     *float64 `json:"video_price_480p"`
 	VideoPrice720P     *float64 `json:"video_price_720p"`
 	VideoPrice1080P    *float64 `json:"video_price_1080p"`

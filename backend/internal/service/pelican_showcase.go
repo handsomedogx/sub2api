@@ -33,15 +33,18 @@ type PelicanShowcaseGroup struct {
 
 // PelicanShowcaseView is the user gallery. RetentionDays is 0 when auto cleanup is off.
 type PelicanShowcaseView struct {
-	Enabled       bool                    `json:"enabled"`
-	APIEnabled    bool                    `json:"api_enabled"`
-	MaxItems      int                     `json:"max_items"`
-	RetentionDays int                     `json:"retention_days"`
-	Groups        []*PelicanShowcaseGroup `json:"groups"`
+	SelfTestEnabled bool                    `json:"self_test_enabled,omitempty"`
+	Enabled         bool                    `json:"enabled"`
+	APIEnabled      bool                    `json:"api_enabled"`
+	MaxItems        int                     `json:"max_items"`
+	RetentionDays   int                     `json:"retention_days"`
+	Groups          []*PelicanShowcaseGroup `json:"groups"`
 }
 
 // PelicanShowcaseSnapshot is one group test output copied into the gallery.
 type PelicanShowcaseSnapshot struct {
+	QuestionConfig  *PelicanTestConfig
+	MaxTokens       int
 	GroupID         int64
 	SourceResultID  int64
 	ModelID         string
@@ -76,8 +79,9 @@ type pelicanShowcaseSettings interface {
 // enforces its limits. The gallery keeps copies, so admin history cleanup does not
 // empty it; the gallery has its own count and age limits instead.
 type PelicanShowcaseService struct {
-	repo     PelicanShowcaseRepository
-	settings pelicanShowcaseSettings
+	SelfTests *PelicanSelfTestService
+	repo      PelicanShowcaseRepository
+	settings  pelicanShowcaseSettings
 }
 
 func NewPelicanShowcaseService(repo PelicanShowcaseRepository, settingService *SettingService) *PelicanShowcaseService {
@@ -103,6 +107,8 @@ func (s *PelicanShowcaseService) PublishGroupResult(ctx context.Context, groupID
 	snapshot := PelicanShowcaseSnapshot{
 		GroupID:        groupID,
 		SourceResultID: result.ID,
+		QuestionConfig: result.PelicanConfig,
+		MaxTokens:      result.maxTokens,
 		ResponseText:   result.ResponseText,
 		LatencyMs:      result.LatencyMs,
 		GeneratedAt:    result.StartedAt,
@@ -142,7 +148,14 @@ func (s *PelicanShowcaseService) Cleanup(ctx context.Context, now time.Time) {
 		return
 	}
 	cfg := runtime.Config
-	if err := s.repo.Prune(ctx, cfg.MaxItems, cfg.retentionCutoff(now)); err != nil {
+	before := cfg.retentionCutoff(now)
+	// User works share the age policy only. Their volume must never evict scheduled answers.
+	if s.SelfTests != nil && !before.IsZero() {
+		if err := s.SelfTests.repo.Cleanup(ctx, before); err != nil {
+			logger.LegacyPrintf("service.pelican_self", "cleanup failed: %v", err)
+		}
+	}
+	if err := s.repo.Prune(ctx, cfg.MaxItems, before); err != nil {
 		logger.LegacyPrintf("service.pelican_showcase", "cleanup failed: %v", err)
 	}
 }

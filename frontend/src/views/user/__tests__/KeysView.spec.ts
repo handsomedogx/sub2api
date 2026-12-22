@@ -218,6 +218,7 @@ const DataTableStub = {
         >
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
+        <slot name="cell-key" :value="row.key" :row="row" />
         <slot name="cell-name" :value="row.name" :row="row" />
         <div data-test="key-group"><slot name="cell-group" :row="row" /></div>
         <slot name="cell-actions" :row="row" />
@@ -465,6 +466,25 @@ describe('user KeysView column settings', () => {
     expect(showError).toHaveBeenCalledWith('keys.magpieImport.unsupportedGroup')
   })
 
+  it('allows deleting a Pelican key but keeps app keys in the grants page', async () => {
+    setKeys(
+      { ...createApiKey(), key: '', pelican_self_test: true },
+      { ...createApiKey(), id: 2, key: '' },
+    )
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('pelicanTests.self.managedKey')
+    expect(wrapper.text()).not.toContain('keys.selectGroup')
+    expect(wrapper.findAll('a[href="/settings/app-grants"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="magpie-import-button"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('common.edit')
+    await getButtonByText(wrapper, 'common.delete').trigger('click')
+    const confirm = wrapper.findAllComponents({ name: 'ConfirmDialog' }).find(d => d.props('show'))!
+    expect(confirm.props('message')).toBe('pelicanTests.self.deleteKey')
+    confirm.vm.$emit('confirm')
+    await flushPromises()
+    expect(keysAPI.delete).toHaveBeenCalledWith(1)
+  })
+
   it('keeps usage available alongside risk notices', async () => {
     const wrapper = await mountView()
     expect(wrapper.find('user-key-risk-notices-stub').exists()).toBe(true)
@@ -612,6 +632,52 @@ describe('user KeysView column settings', () => {
         expect(provider).toContain(`\nsupports_websockets = ${webSocket}\n`)
         expect(provider).toContain(`base_url = "${window.location.origin}"`)
         expect(provider).toContain('experimental_bearer_token = "sk-test-key"')
+      }
+    } finally {
+      open.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    { choice: 'claudeCode', app: 'claude' },
+    { choice: 'codexHttp', app: 'codex' },
+    { choice: 'geminiCli', app: 'gemini' },
+  ])('imports a composite key to CC Switch as $app after choosing $choice', async ({ choice, app }) => {
+    listKeys.mockResolvedValueOnce({
+      items: [{ ...createApiKey(), group_id: 1, group: { id: 1, name: 'Composite group', platform: 'composite' } }],
+      total: 1,
+      page: 1,
+      page_size: 20,
+      pages: 1,
+    })
+    const wrapper = await mountView()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+
+    try {
+      await getButtonByText(wrapper, 'keys.importToCcSwitch').trigger('click')
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+      expect(open).not.toHaveBeenCalled()
+      const dialogText = wrapper.get('[role="dialog"]').text()
+      expect(dialogText).toContain('keys.ccsClientSelect.claudeCode')
+      expect(dialogText).toContain('keys.ccsClientSelect.codexHttp')
+      expect(dialogText).toContain('keys.ccsClientSelect.geminiCli')
+      expect(dialogText).not.toContain('keys.ccsClientSelect.codexWebSocket')
+
+      await getButtonByText(wrapper, `keys.ccsClientSelect.${choice}`).trigger('click')
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      expect(open).toHaveBeenCalledTimes(1)
+      const params = new URL(open.mock.calls[0][0] as string).searchParams
+      expect(params.get('app')).toBe(app)
+
+      if (app === 'claude' || app === 'gemini') {
+        expect(params.get('endpoint')).toBe(window.location.origin)
+        expect(params.has('config')).toBe(false)
+      } else {
+        const { config } = JSON.parse(atob(params.get('config') || '')) as { config: string }
+        const [, provider] = config.split('[model_providers.sub2api]\n')
+        expect(provider).toContain('\nsupports_websockets = false\n')
+        expect(provider).toContain(`base_url = "${window.location.origin}"`)
       }
     } finally {
       open.mockRestore()

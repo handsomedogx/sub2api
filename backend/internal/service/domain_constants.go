@@ -433,8 +433,10 @@ const (
 	SettingKeyPurchaseSubscriptionURL     = "purchase_subscription_url"     // "购买订阅"页面 URL（作为 iframe src）
 	SettingKeyTableDefaultPageSize        = "table_default_page_size"       // 表格默认每页条数
 	SettingKeyTablePageSizeOptions        = "table_page_size_options"       // 表格可选每页条数（JSON 数组）
-	SettingKeyCustomMenuItems             = "custom_menu_items"             // 自定义菜单项（JSON 数组）
-	SettingKeyCustomEndpoints             = "custom_endpoints"              // 自定义端点列表（JSON 数组）
+	SettingKeyCatfkEnabled                = "catfk_enabled"
+	SettingKeyCatfkShopURL                = "catfk_shop_url"
+	SettingKeyCustomMenuItems             = "custom_menu_items" // 自定义菜单项（JSON 数组）
+	SettingKeyCustomEndpoints             = "custom_endpoints"  // 自定义端点列表（JSON 数组）
 
 	// 默认配置
 	SettingKeyDefaultConcurrency   = "default_concurrency"    // 新用户默认并发量
@@ -590,6 +592,7 @@ const (
 	// stays the authenticated Sub2API content proxy. Default false.
 	SettingKeyGrokVideoSourceURLEnabled            = "grok_video_source_url_enabled"
 	SettingKeyOpenAI409OmitEncryptedHistoryEnabled = "openai_409_omit_encrypted_history_enabled"
+	SettingKeyOpenAISameUserContinuationEnabled    = "openai_same_user_continuation_enabled"
 	SettingKeyOpenAI400OmitEncryptedHistoryEnabled = "openai_400_omit_encrypted_history_enabled"
 
 	// SettingKeyAvailableChannelsEnabled is a DB-backed soft switch for the "Available Channels"
@@ -618,6 +621,14 @@ const (
 	// and the header entry is hidden. Defaults to false (opt-in feature).
 	SettingKeyModelPlazaEnabled = "model_plaza_enabled"
 
+	// SettingKeyModelPlazaMode selects the group (v1) or model (v2) view only.
+	SettingKeyModelPlazaMode = "model_plaza_mode"
+	ModelPlazaModeV1         = "v1"
+	ModelPlazaModeV2         = "v2"
+
+	// The plaza may publish aggregate performance to its viewers only by explicit opt-in.
+	SettingKeyModelPlazaPerformanceEnabled = "model_plaza_performance_enabled"
+
 	// SettingKeyModelPlazaRequireAuth controls whether the Model Plaza page requires a
 	// logged-in user. When false the page is public and anonymous visitors see only
 	// non-exclusive groups.
@@ -625,9 +636,11 @@ const (
 
 	// SettingKeyModelPlazaDescription stores the Markdown blurb rendered at the top of
 	// the Model Plaza page (global pricing notes, exchange rate, promotions, ...).
-	SettingKeyModelPlazaDescription  = "model_plaza_description"
-	SettingKeyModelPlazaUSDToCNYRate = "model_plaza_usd_to_cny_rate"
-	SettingKeyModelPlazaCurrency     = "model_plaza_currency"
+	SettingKeyModelPlazaDescription    = "model_plaza_description"
+	SettingKeyModelPlazaUSDToCNYRate   = "model_plaza_usd_to_cny_rate"
+	SettingKeyModelPlazaCurrency       = "model_plaza_currency"
+	SettingKeyPublicTransitEnabled     = "public_transit_enabled"
+	SettingKeyPublicTransitPageEnabled = "public_transit_page_enabled"
 
 	// SettingKeyPluginManagementEnabled controls sidebar visibility only; it does
 	// not stop or otherwise change already loaded plugin runtimes.
@@ -699,6 +712,10 @@ const (
 
 	// SettingKeyMinClaudeCodeVersion 最低 Claude Code 版本号要求 (semver, 如 "2.1.0"，空值=不检查)
 	SettingKeyMinClaudeCodeVersion = "min_claude_code_version"
+	// SettingKeyBalanceMergeSettlementEnabled 个人余额合并结算开关（DB 设置优先于 config.yaml）
+	SettingKeyBalanceMergeSettlementEnabled = "balance_merge_settlement_enabled"
+	// SettingKeyBalanceMergeSettlementUserIDs 合并结算用户名单（JSON 数组，DB 设置优先于 config.yaml）
+	SettingKeyBalanceMergeSettlementUserIDs = "balance_merge_settlement_user_ids"
 	// SettingKeyMinCodexVersion 最低 Codex 引擎版本要求 (semver, 如 "0.141.0"，空值=不检查)
 	SettingKeyMinCodexVersion = "min_codex_version"
 	// SettingKeyMaxCodexVersion 最高 Codex 引擎版本限制 (semver, 如 "0.200.0"，空值=不检查)

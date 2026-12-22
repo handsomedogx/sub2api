@@ -12,6 +12,7 @@ GET	/api/v1/admin/account-ops/config	read	admin	none	false	true	-
 PUT	/api/v1/admin/account-ops/config	write	admin	none	false	true	-
 GET	/api/v1/admin/account-ops/groups	read	admin	none	false	true	-
 PUT	/api/v1/admin/account-ops/groups	write	admin	none	false	true	-
+POST	/api/v1/admin/account-ops/groups/:id/recharges	write	admin	none	false	true	-
 PUT	/api/v1/admin/account-ops/notification-settings	write	admin	none	false	true	-
 GET	/api/v1/admin/account-ops/relogin/config	read	admin	none	false	true	-
 PUT	/api/v1/admin/account-ops/relogin/config	write	admin	none	false	true	-
@@ -92,6 +93,7 @@ GET	/api/v1/admin/accounts/:id/opencode-go-usage	read	admin	none	true	true	-
 PUT	/api/v1/admin/accounts/:id/opencode-go-usage/auto-refresh	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/:id/opencode-go-usage/refresh	write	admin	none	true	true	-
 POST	/api/v1/admin/accounts/:id/pelican-test	write	admin	none	true	true	-
+POST	/api/v1/admin/accounts/:id/persistent-probe	write	admin	none	true	true	-
 PUT	/api/v1/admin/accounts/:id/performance	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/:id/performance/events	read	admin	none	false	true	-
 POST	/api/v1/admin/accounts/:id/performance/release	write	admin	none	false	true	-
@@ -167,6 +169,12 @@ POST	/api/v1/admin/accounts/upstream-billing-probe/group-preview	write	admin	non
 GET	/api/v1/admin/accounts/upstream-billing-probe/settings	read	admin	none	true	true	-
 PUT	/api/v1/admin/accounts/upstream-billing-probe/settings	write	admin	none	false	true	-
 GET	/api/v1/admin/accounts/upstream-billing-rates	read	admin	none	true	true	-
+GET	/api/v1/admin/accounts/upstream-pools	read	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools	secret	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools/:id/check	write	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools/:id/preview	read	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools/:id/sync	write	admin	none	false	true	-
+POST	/api/v1/admin/accounts/upstream-pools/inspect	secret	admin	none	false	true	-
 POST	/api/v1/admin/accounts/usage/batch	write	admin	none	true	true	-
 GET	/api/v1/admin/affiliates/agents	read	admin	none	false	true	-
 PUT	/api/v1/admin/affiliates/agents/:user_id	dangerous	admin	none	false	true	-
@@ -215,6 +223,8 @@ POST	/api/v1/admin/backups/s3-config/test	secret	admin	none	false	true	-
 GET	/api/v1/admin/backups/schedule	secret	admin	none	false	true	-
 PUT	/api/v1/admin/backups/schedule	secret	admin	none	false	true	-
 PUT	/api/v1/admin/channel-monitor-mode	write	admin	none	false	true	-
+GET	/api/v1/admin/channel-costs	read	admin	none	false	true	-
+GET	/api/v1/admin/channel-costs/targets	read	admin	none	false	true	-
 GET	/api/v1/admin/channel-monitor-templates	read	admin	none	false	true	-
 POST	/api/v1/admin/channel-monitor-templates	write	admin	none	false	true	-
 DELETE	/api/v1/admin/channel-monitor-templates/:id	dangerous	admin	none	false	true	-
@@ -305,6 +315,7 @@ POST	/api/v1/admin/error-passthrough-rules	write	admin	none	false	true	-
 DELETE	/api/v1/admin/error-passthrough-rules/:id	dangerous	admin	none	false	true	-
 GET	/api/v1/admin/error-passthrough-rules/:id	read	admin	none	false	true	-
 PUT	/api/v1/admin/error-passthrough-rules/:id	write	admin	none	false	true	-
+GET	/api/v1/admin/funds-ledger	read	admin	none	false	true	-
 POST	/api/v1/admin/gemini/oauth/auth-url	write	admin	none	true	true	-
 GET	/api/v1/admin/gemini/oauth/capabilities	read	admin	none	true	true	-
 POST	/api/v1/admin/gemini/oauth/exchange-code	write	admin	none	true	true	-
@@ -481,7 +492,14 @@ POST	/api/v1/admin/pelican-group-tests	write	admin	none	false	true	-
 DELETE	/api/v1/admin/pelican-group-tests/:id	dangerous	admin	none	false	true	-
 PUT	/api/v1/admin/pelican-group-tests/:id	write	admin	none	false	true	-
 POST	/api/v1/admin/pelican-group-tests/:id/run	write	admin	none	false	true	-
+GET	/api/v1/admin/pelican-question-bank	read	admin	none	false	true	-
+PUT	/api/v1/admin/pelican-question-bank	write	admin	none	false	true	-
 DELETE	/api/v1/admin/pelican-showcase/items/:id	dangerous	admin	none	false	true	-
+GET	/api/v1/admin/pelican-showcase/self-tests	read	admin	none	false	true	-
+DELETE	/api/v1/admin/pelican-showcase/self-tests/:id	dangerous	admin	none	false	true	-
+GET	/api/v1/admin/pelican-showcase/self-tests/:id	read	admin	none	false	true	-
+GET	/api/v1/admin/pelican-showcase/self-tests/settings	read	admin	none	false	true	-
+PUT	/api/v1/admin/pelican-showcase/self-tests/settings	write	admin	none	false	true	-
 GET	/api/v1/admin/pelican-showcase/settings	read	admin	none	false	true	-
 PUT	/api/v1/admin/pelican-showcase/settings	write	admin	none	false	true	-
 GET	/api/v1/admin/pelican-test-results	read	admin	none	false	true	-
@@ -496,6 +514,12 @@ GET	/api/v1/admin/plugins/:id/status	secret	admin	none	false	true	-
 POST	/api/v1/admin/plugins/:id/test	secret	admin	route	false	true	-
 POST	/api/v1/admin/plugins/:id/ui-session	secret	admin	none	false	true	-
 POST	/api/v1/admin/plugins/upload	secret	admin	route	false	true	-
+GET	/api/v1/admin/price-catalog	read	admin	none	false	true	-
+POST	/api/v1/admin/price-catalog/apply	write	admin	none	false	true	-
+PUT	/api/v1/admin/price-catalog/model	write	admin	none	false	true	-
+POST	/api/v1/admin/price-catalog/preview	write	admin	none	false	true	-
+POST	/api/v1/admin/price-catalog/quote	write	admin	none	false	true	-
+PUT	/api/v1/admin/price-catalog/source	write	admin	none	false	true	-
 GET	/api/v1/admin/priority-scheduling/analysis	read	admin	none	false	true	-
 GET	/api/v1/admin/priority-scheduling/config	read	admin	none	false	true	-
 PUT	/api/v1/admin/priority-scheduling/config	write	admin	none	false	true	-
@@ -735,6 +759,7 @@ GET	/api/v1/admin/system/load-balancer/releases	read	admin	none	false	true	-
 POST	/api/v1/admin/system/load-balancer/refresh	write	admin	none	false	true	-
 POST	/api/v1/admin/system/load-balancer/tasks	dangerous	admin	none	false	true	-
 POST	/api/v1/admin/system/load-balancer/tasks/:id/cancel	write	admin	none	false	true	-
+POST	/api/v1/admin/system/load-balancer/tasks/:id/drain-decision	write	admin	none	false	true	-
 POST	/api/v1/admin/system/load-balancer/tasks/:id/reconcile	write	admin	none	false	true	-
 GET	/api/v1/admin/system/version	read	admin	none	false	true	system.read
 GET	/api/v1/admin/tls-fingerprint-profiles	read	admin	none	true	true	-
@@ -755,6 +780,12 @@ GET	/api/v1/admin/usage	read	admin	none	false	true	usage.read
 GET	/api/v1/admin/usage/cleanup-tasks	read	admin	none	false	true	-
 POST	/api/v1/admin/usage/cleanup-tasks	write	admin	none	false	true	-
 POST	/api/v1/admin/usage/cleanup-tasks/:id/cancel	write	admin	none	false	true	-
+GET	/api/v1/admin/usage/discount-draft	read	admin	none	false	true	-
+PUT	/api/v1/admin/usage/discount-draft	write	admin	none	false	true	-
+GET	/api/v1/admin/usage/discount-status	read	admin	none	false	true	-
+PUT	/api/v1/admin/usage/discount-status	write	admin	none	false	true	-
+GET	/api/v1/admin/usage/discount-preview	read	admin	none	false	true	-
+POST	/api/v1/admin/usage/discount-preview	write	admin	none	false	true	-
 GET	/api/v1/admin/usage/search-api-keys	read	admin	none	false	true	-
 GET	/api/v1/admin/usage/search-users	read	admin	none	false	true	-
 GET	/api/v1/admin/usage/stats	read	admin	none	false	true	usage.read
@@ -764,6 +795,7 @@ DELETE	/api/v1/admin/user-attributes/:id	dangerous	admin	none	false	true	-
 PUT	/api/v1/admin/user-attributes/:id	write	admin	none	false	true	-
 POST	/api/v1/admin/user-attributes/batch	write	admin	none	false	true	-
 PUT	/api/v1/admin/user-attributes/reorder	write	admin	none	false	true	-
+GET	/api/v1/admin/user-recharges	read	admin	none	false	true	-
 GET	/api/v1/admin/users	read	admin	none	false	true	users.read
 POST	/api/v1/admin/users	dangerous	admin	handler	false	true	-
 DELETE	/api/v1/admin/users/:id	dangerous	admin	none	false	true	-
@@ -784,6 +816,8 @@ POST	/api/v1/admin/users/:id/platform-quotas/reset	write	admin	none	false	true	u
 POST	/api/v1/admin/users/:id/replace-group	write	admin	none	false	true	-
 GET	/api/v1/admin/users/:id/rpm-status	read	admin	none	false	true	users.read
 GET	/api/v1/admin/users/:id/subscriptions	read	admin	none	false	true	subscriptions.read
+GET	/api/v1/admin/users/:id/team-deposit-review	read	admin	none	false	false	-
+POST	/api/v1/admin/users/:id/team-deposit-review	dangerous	admin	route	false	false	-
 GET	/api/v1/admin/users/:id/usage	read	admin	none	false	true	usage.read
 POST	/api/v1/admin/users/batch-concurrency	write	admin	none	false	true	-
 POST	/api/v1/admin/users/batch-limits	write	admin	none	false	true	-

@@ -124,60 +124,62 @@ const (
 // APIKeyMutation represents an operation that mutates the APIKey nodes in the graph.
 type APIKeyMutation struct {
 	config
-	op                     Op
-	typ                    string
-	id                     *int64
-	created_at             *time.Time
-	updated_at             *time.Time
-	deleted_at             *time.Time
-	team_id                *int64
-	addteam_id             *int64
-	concurrency_limit      *int
-	addconcurrency_limit   *int
-	key                    *string
-	name                   *string
-	status                 *string
-	model_mapping          *map[string]string
-	reasoning_effort       *string
-	allow_long_context     *bool
-	context_token_limit    *int
-	addcontext_token_limit *int
-	last_used_at           *time.Time
-	ip_whitelist           *[]string
-	appendip_whitelist     []string
-	ip_blacklist           *[]string
-	appendip_blacklist     []string
-	quota                  *float64
-	addquota               *float64
-	quota_used             *float64
-	addquota_used          *float64
-	expires_at             *time.Time
-	rate_limit_5h          *float64
-	addrate_limit_5h       *float64
-	rate_limit_1d          *float64
-	addrate_limit_1d       *float64
-	rate_limit_7d          *float64
-	addrate_limit_7d       *float64
-	usage_5h               *float64
-	addusage_5h            *float64
-	usage_1d               *float64
-	addusage_1d            *float64
-	usage_7d               *float64
-	addusage_7d            *float64
-	window_5h_start        *time.Time
-	window_1d_start        *time.Time
-	window_7d_start        *time.Time
-	clearedFields          map[string]struct{}
-	user                   *int64
-	cleareduser            bool
-	group                  *int64
-	clearedgroup           bool
-	usage_logs             map[int64]struct{}
-	removedusage_logs      map[int64]struct{}
-	clearedusage_logs      bool
-	done                   bool
-	oldValue               func(context.Context) (*APIKey, error)
-	predicates             []predicate.APIKey
+	op                        Op
+	typ                       string
+	id                        *int64
+	created_at                *time.Time
+	updated_at                *time.Time
+	deleted_at                *time.Time
+	team_id                   *int64
+	addteam_id                *int64
+	concurrency_limit         *int
+	addconcurrency_limit      *int
+	key                       *string
+	name                      *string
+	status                    *string
+	model_mapping             *map[string]string
+	reasoning_effort          *string
+	allow_long_context        *bool
+	context_token_limit       *int
+	addcontext_token_limit    *int
+	allowed_account_ids       *[]int64
+	appendallowed_account_ids []int64
+	last_used_at              *time.Time
+	ip_whitelist              *[]string
+	appendip_whitelist        []string
+	ip_blacklist              *[]string
+	appendip_blacklist        []string
+	quota                     *float64
+	addquota                  *float64
+	quota_used                *float64
+	addquota_used             *float64
+	expires_at                *time.Time
+	rate_limit_5h             *float64
+	addrate_limit_5h          *float64
+	rate_limit_1d             *float64
+	addrate_limit_1d          *float64
+	rate_limit_7d             *float64
+	addrate_limit_7d          *float64
+	usage_5h                  *float64
+	addusage_5h               *float64
+	usage_1d                  *float64
+	addusage_1d               *float64
+	usage_7d                  *float64
+	addusage_7d               *float64
+	window_5h_start           *time.Time
+	window_1d_start           *time.Time
+	window_7d_start           *time.Time
+	clearedFields             map[string]struct{}
+	user                      *int64
+	cleareduser               bool
+	group                     *int64
+	clearedgroup              bool
+	usage_logs                map[int64]struct{}
+	removedusage_logs         map[int64]struct{}
+	clearedusage_logs         bool
+	done                      bool
+	oldValue                  func(context.Context) (*APIKey, error)
+	predicates                []predicate.APIKey
 }
 
 var _ ent.Mutation = (*APIKeyMutation)(nil)
@@ -880,6 +882,57 @@ func (m *APIKeyMutation) AddedContextTokenLimit() (r int, exists bool) {
 func (m *APIKeyMutation) ResetContextTokenLimit() {
 	m.context_token_limit = nil
 	m.addcontext_token_limit = nil
+}
+
+// SetAllowedAccountIds sets the "allowed_account_ids" field.
+func (m *APIKeyMutation) SetAllowedAccountIds(i []int64) {
+	m.allowed_account_ids = &i
+	m.appendallowed_account_ids = nil
+}
+
+// AllowedAccountIds returns the value of the "allowed_account_ids" field in the mutation.
+func (m *APIKeyMutation) AllowedAccountIds() (r []int64, exists bool) {
+	v := m.allowed_account_ids
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAllowedAccountIds returns the old "allowed_account_ids" field's value of the APIKey entity.
+// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APIKeyMutation) OldAllowedAccountIds(ctx context.Context) (v []int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAllowedAccountIds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAllowedAccountIds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAllowedAccountIds: %w", err)
+	}
+	return oldValue.AllowedAccountIds, nil
+}
+
+// AppendAllowedAccountIds adds i to the "allowed_account_ids" field.
+func (m *APIKeyMutation) AppendAllowedAccountIds(i []int64) {
+	m.appendallowed_account_ids = append(m.appendallowed_account_ids, i...)
+}
+
+// AppendedAllowedAccountIds returns the list of values that were appended to the "allowed_account_ids" field in this mutation.
+func (m *APIKeyMutation) AppendedAllowedAccountIds() ([]int64, bool) {
+	if len(m.appendallowed_account_ids) == 0 {
+		return nil, false
+	}
+	return m.appendallowed_account_ids, true
+}
+
+// ResetAllowedAccountIds resets all changes to the "allowed_account_ids" field.
+func (m *APIKeyMutation) ResetAllowedAccountIds() {
+	m.allowed_account_ids = nil
+	m.appendallowed_account_ids = nil
 }
 
 // SetLastUsedAt sets the "last_used_at" field.
@@ -1847,7 +1900,7 @@ func (m *APIKeyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *APIKeyMutation) Fields() []string {
-	fields := make([]string, 0, 29)
+	fields := make([]string, 0, 30)
 	if m.created_at != nil {
 		fields = append(fields, apikey.FieldCreatedAt)
 	}
@@ -1889,6 +1942,9 @@ func (m *APIKeyMutation) Fields() []string {
 	}
 	if m.context_token_limit != nil {
 		fields = append(fields, apikey.FieldContextTokenLimit)
+	}
+	if m.allowed_account_ids != nil {
+		fields = append(fields, apikey.FieldAllowedAccountIds)
 	}
 	if m.last_used_at != nil {
 		fields = append(fields, apikey.FieldLastUsedAt)
@@ -1971,6 +2027,8 @@ func (m *APIKeyMutation) Field(name string) (ent.Value, bool) {
 		return m.AllowLongContext()
 	case apikey.FieldContextTokenLimit:
 		return m.ContextTokenLimit()
+	case apikey.FieldAllowedAccountIds:
+		return m.AllowedAccountIds()
 	case apikey.FieldLastUsedAt:
 		return m.LastUsedAt()
 	case apikey.FieldIPWhitelist:
@@ -2038,6 +2096,8 @@ func (m *APIKeyMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldAllowLongContext(ctx)
 	case apikey.FieldContextTokenLimit:
 		return m.OldContextTokenLimit(ctx)
+	case apikey.FieldAllowedAccountIds:
+		return m.OldAllowedAccountIds(ctx)
 	case apikey.FieldLastUsedAt:
 		return m.OldLastUsedAt(ctx)
 	case apikey.FieldIPWhitelist:
@@ -2174,6 +2234,13 @@ func (m *APIKeyMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetContextTokenLimit(v)
+		return nil
+	case apikey.FieldAllowedAccountIds:
+		v, ok := value.([]int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAllowedAccountIds(v)
 		return nil
 	case apikey.FieldLastUsedAt:
 		v, ok := value.(time.Time)
@@ -2568,6 +2635,9 @@ func (m *APIKeyMutation) ResetField(name string) error {
 		return nil
 	case apikey.FieldContextTokenLimit:
 		m.ResetContextTokenLimit()
+		return nil
+	case apikey.FieldAllowedAccountIds:
+		m.ResetAllowedAccountIds()
 		return nil
 	case apikey.FieldLastUsedAt:
 		m.ResetLastUsedAt()
@@ -6193,29 +6263,30 @@ func (m *AccountGroupMutation) ResetEdge(name string) error {
 // AnnouncementMutation represents an operation that mutates the Announcement nodes in the graph.
 type AnnouncementMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *int64
-	title         *string
-	content       *string
-	status        *string
-	notify_mode   *string
-	targeting     *domain.AnnouncementTargeting
-	starts_at     *time.Time
-	ends_at       *time.Time
-	created_by    *int64
-	addcreated_by *int64
-	updated_by    *int64
-	addupdated_by *int64
-	created_at    *time.Time
-	updated_at    *time.Time
-	clearedFields map[string]struct{}
-	reads         map[int64]struct{}
-	removedreads  map[int64]struct{}
-	clearedreads  bool
-	done          bool
-	oldValue      func(context.Context) (*Announcement, error)
-	predicates    []predicate.Announcement
+	op             Op
+	typ            string
+	id             *int64
+	title          *string
+	content        *string
+	status         *string
+	notify_mode    *string
+	show_in_header *bool
+	targeting      *domain.AnnouncementTargeting
+	starts_at      *time.Time
+	ends_at        *time.Time
+	created_by     *int64
+	addcreated_by  *int64
+	updated_by     *int64
+	addupdated_by  *int64
+	created_at     *time.Time
+	updated_at     *time.Time
+	clearedFields  map[string]struct{}
+	reads          map[int64]struct{}
+	removedreads   map[int64]struct{}
+	clearedreads   bool
+	done           bool
+	oldValue       func(context.Context) (*Announcement, error)
+	predicates     []predicate.Announcement
 }
 
 var _ ent.Mutation = (*AnnouncementMutation)(nil)
@@ -6458,6 +6529,42 @@ func (m *AnnouncementMutation) OldNotifyMode(ctx context.Context) (v string, err
 // ResetNotifyMode resets all changes to the "notify_mode" field.
 func (m *AnnouncementMutation) ResetNotifyMode() {
 	m.notify_mode = nil
+}
+
+// SetShowInHeader sets the "show_in_header" field.
+func (m *AnnouncementMutation) SetShowInHeader(b bool) {
+	m.show_in_header = &b
+}
+
+// ShowInHeader returns the value of the "show_in_header" field in the mutation.
+func (m *AnnouncementMutation) ShowInHeader() (r bool, exists bool) {
+	v := m.show_in_header
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldShowInHeader returns the old "show_in_header" field's value of the Announcement entity.
+// If the Announcement object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnnouncementMutation) OldShowInHeader(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldShowInHeader is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldShowInHeader requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldShowInHeader: %w", err)
+	}
+	return oldValue.ShowInHeader, nil
+}
+
+// ResetShowInHeader resets all changes to the "show_in_header" field.
+func (m *AnnouncementMutation) ResetShowInHeader() {
+	m.show_in_header = nil
 }
 
 // SetTargeting sets the "targeting" field.
@@ -6907,7 +7014,7 @@ func (m *AnnouncementMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AnnouncementMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 12)
 	if m.title != nil {
 		fields = append(fields, announcement.FieldTitle)
 	}
@@ -6919,6 +7026,9 @@ func (m *AnnouncementMutation) Fields() []string {
 	}
 	if m.notify_mode != nil {
 		fields = append(fields, announcement.FieldNotifyMode)
+	}
+	if m.show_in_header != nil {
+		fields = append(fields, announcement.FieldShowInHeader)
 	}
 	if m.targeting != nil {
 		fields = append(fields, announcement.FieldTargeting)
@@ -6957,6 +7067,8 @@ func (m *AnnouncementMutation) Field(name string) (ent.Value, bool) {
 		return m.Status()
 	case announcement.FieldNotifyMode:
 		return m.NotifyMode()
+	case announcement.FieldShowInHeader:
+		return m.ShowInHeader()
 	case announcement.FieldTargeting:
 		return m.Targeting()
 	case announcement.FieldStartsAt:
@@ -6988,6 +7100,8 @@ func (m *AnnouncementMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldStatus(ctx)
 	case announcement.FieldNotifyMode:
 		return m.OldNotifyMode(ctx)
+	case announcement.FieldShowInHeader:
+		return m.OldShowInHeader(ctx)
 	case announcement.FieldTargeting:
 		return m.OldTargeting(ctx)
 	case announcement.FieldStartsAt:
@@ -7038,6 +7152,13 @@ func (m *AnnouncementMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetNotifyMode(v)
+		return nil
+	case announcement.FieldShowInHeader:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetShowInHeader(v)
 		return nil
 	case announcement.FieldTargeting:
 		v, ok := value.(domain.AnnouncementTargeting)
@@ -7208,6 +7329,9 @@ func (m *AnnouncementMutation) ResetField(name string) error {
 		return nil
 	case announcement.FieldNotifyMode:
 		m.ResetNotifyMode()
+		return nil
+	case announcement.FieldShowInHeader:
+		m.ResetShowInHeader()
 		return nil
 	case announcement.FieldTargeting:
 		m.ResetTargeting()
@@ -22902,6 +23026,8 @@ type GroupMutation struct {
 	addimage_price_2k                       *float64
 	image_price_4k                          *float64
 	addimage_price_4k                       *float64
+	image_price_8k                          *float64
+	addimage_price_8k                       *float64
 	batch_image_discount_multiplier         *float64
 	addbatch_image_discount_multiplier      *float64
 	batch_image_hold_multiplier             *float64
@@ -24492,6 +24618,76 @@ func (m *GroupMutation) ResetImagePrice4k() {
 	m.image_price_4k = nil
 	m.addimage_price_4k = nil
 	delete(m.clearedFields, group.FieldImagePrice4k)
+}
+
+// SetImagePrice8k sets the "image_price_8k" field.
+func (m *GroupMutation) SetImagePrice8k(f float64) {
+	m.image_price_8k = &f
+	m.addimage_price_8k = nil
+}
+
+// ImagePrice8k returns the value of the "image_price_8k" field in the mutation.
+func (m *GroupMutation) ImagePrice8k() (r float64, exists bool) {
+	v := m.image_price_8k
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldImagePrice8k returns the old "image_price_8k" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldImagePrice8k(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldImagePrice8k is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldImagePrice8k requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldImagePrice8k: %w", err)
+	}
+	return oldValue.ImagePrice8k, nil
+}
+
+// AddImagePrice8k adds f to the "image_price_8k" field.
+func (m *GroupMutation) AddImagePrice8k(f float64) {
+	if m.addimage_price_8k != nil {
+		*m.addimage_price_8k += f
+	} else {
+		m.addimage_price_8k = &f
+	}
+}
+
+// AddedImagePrice8k returns the value that was added to the "image_price_8k" field in this mutation.
+func (m *GroupMutation) AddedImagePrice8k() (r float64, exists bool) {
+	v := m.addimage_price_8k
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (m *GroupMutation) ClearImagePrice8k() {
+	m.image_price_8k = nil
+	m.addimage_price_8k = nil
+	m.clearedFields[group.FieldImagePrice8k] = struct{}{}
+}
+
+// ImagePrice8kCleared returns if the "image_price_8k" field was cleared in this mutation.
+func (m *GroupMutation) ImagePrice8kCleared() bool {
+	_, ok := m.clearedFields[group.FieldImagePrice8k]
+	return ok
+}
+
+// ResetImagePrice8k resets all changes to the "image_price_8k" field.
+func (m *GroupMutation) ResetImagePrice8k() {
+	m.image_price_8k = nil
+	m.addimage_price_8k = nil
+	delete(m.clearedFields, group.FieldImagePrice8k)
 }
 
 // SetBatchImageDiscountMultiplier sets the "batch_image_discount_multiplier" field.
@@ -27109,7 +27305,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 77)
+	fields := make([]string, 0, 78)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -27199,6 +27395,9 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.image_price_4k != nil {
 		fields = append(fields, group.FieldImagePrice4k)
+	}
+	if m.image_price_8k != nil {
+		fields = append(fields, group.FieldImagePrice8k)
 	}
 	if m.batch_image_discount_multiplier != nil {
 		fields = append(fields, group.FieldBatchImageDiscountMultiplier)
@@ -27409,6 +27608,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ImagePrice2k()
 	case group.FieldImagePrice4k:
 		return m.ImagePrice4k()
+	case group.FieldImagePrice8k:
+		return m.ImagePrice8k()
 	case group.FieldBatchImageDiscountMultiplier:
 		return m.BatchImageDiscountMultiplier()
 	case group.FieldBatchImageHoldMultiplier:
@@ -27572,6 +27773,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldImagePrice2k(ctx)
 	case group.FieldImagePrice4k:
 		return m.OldImagePrice4k(ctx)
+	case group.FieldImagePrice8k:
+		return m.OldImagePrice8k(ctx)
 	case group.FieldBatchImageDiscountMultiplier:
 		return m.OldBatchImageDiscountMultiplier(ctx)
 	case group.FieldBatchImageHoldMultiplier:
@@ -27884,6 +28087,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetImagePrice4k(v)
+		return nil
+	case group.FieldImagePrice8k:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetImagePrice8k(v)
 		return nil
 	case group.FieldBatchImageDiscountMultiplier:
 		v, ok := value.(float64)
@@ -28252,6 +28462,9 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addimage_price_4k != nil {
 		fields = append(fields, group.FieldImagePrice4k)
 	}
+	if m.addimage_price_8k != nil {
+		fields = append(fields, group.FieldImagePrice8k)
+	}
 	if m.addbatch_image_discount_multiplier != nil {
 		fields = append(fields, group.FieldBatchImageDiscountMultiplier)
 	}
@@ -28331,6 +28544,8 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedImagePrice2k()
 	case group.FieldImagePrice4k:
 		return m.AddedImagePrice4k()
+	case group.FieldImagePrice8k:
+		return m.AddedImagePrice8k()
 	case group.FieldBatchImageDiscountMultiplier:
 		return m.AddedBatchImageDiscountMultiplier()
 	case group.FieldBatchImageHoldMultiplier:
@@ -28443,6 +28658,13 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddImagePrice4k(v)
+		return nil
+	case group.FieldImagePrice8k:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddImagePrice8k(v)
 		return nil
 	case group.FieldBatchImageDiscountMultiplier:
 		v, ok := value.(float64)
@@ -28598,6 +28820,9 @@ func (m *GroupMutation) ClearedFields() []string {
 	if m.FieldCleared(group.FieldImagePrice4k) {
 		fields = append(fields, group.FieldImagePrice4k)
 	}
+	if m.FieldCleared(group.FieldImagePrice8k) {
+		fields = append(fields, group.FieldImagePrice8k)
+	}
 	if m.FieldCleared(group.FieldVideoPrice480p) {
 		fields = append(fields, group.FieldVideoPrice480p)
 	}
@@ -28677,6 +28902,9 @@ func (m *GroupMutation) ClearField(name string) error {
 		return nil
 	case group.FieldImagePrice4k:
 		m.ClearImagePrice4k()
+		return nil
+	case group.FieldImagePrice8k:
+		m.ClearImagePrice8k()
 		return nil
 	case group.FieldVideoPrice480p:
 		m.ClearVideoPrice480p()
@@ -28814,6 +29042,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldImagePrice4k:
 		m.ResetImagePrice4k()
+		return nil
+	case group.FieldImagePrice8k:
+		m.ResetImagePrice8k()
 		return nil
 	case group.FieldBatchImageDiscountMultiplier:
 		m.ResetBatchImageDiscountMultiplier()

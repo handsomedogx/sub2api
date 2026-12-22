@@ -586,6 +586,17 @@ type GatewayStickySessionCompareCache interface {
 	CompareAndBindSessionAccountID(ctx context.Context, groupID int64, sessionHash string, accountID int64, replaceableAccountIDs []int64, ttl time.Duration) (bool, error)
 }
 
+// GatewayStickySessionRollbackCache is an optional GatewayCache capability for
+// atomically rolling back a tentative sticky binding written before forwarding.
+type GatewayStickySessionRollbackCache interface {
+	// CompareAndRollbackSessionAccountID checks whether the key still holds
+	// expectedAccountID. When it matches, the key is deleted if restoreAccountID
+	// <= 0, or restored to restoreAccountID preserving remaining TTL (falling
+	// back to fallbackTTL when the key has no positive TTL). When the key holds
+	// any other value, it is left untouched and false is returned.
+	CompareAndRollbackSessionAccountID(ctx context.Context, groupID int64, sessionHash string, expectedAccountID int64, restoreAccountID int64, fallbackTTL time.Duration) (bool, error)
+}
+
 // derefGroupID safely dereferences *int64 to int64, returning 0 if nil
 func derefGroupID(groupID *int64) int64 {
 	if groupID == nil {
@@ -674,6 +685,14 @@ type AccountSelectionResult struct {
 	// stickyBindingSnapshot survives slot waits so an older admission cannot
 	// overwrite affinity advanced by a newer selection.
 	stickyBindingSnapshot *openAIStickyBindingSnapshot
+	// stickyInitialAccountID 记录选号入口在实际生效分组上观测到的既有粘性绑定账号 ID。
+	stickyInitialAccountID int64
+	// stickyInitialKnown 标记选号入口是否明确观测到了既有绑定状态（命中或确认不存在，非读取失败）。
+	stickyInitialKnown bool
+	// stickySessionCleared 标记本次选号因原绑定账号不可用而主动删除了既有粘性绑定。
+	stickySessionCleared bool
+	// stickySessionBound 标记本次选号在转发前向缓存写入了当前选中账号的临时粘性绑定。
+	stickySessionBound bool
 	// profitGate 携带本次选号真实生效的利润门（无门为 nil）。门安装在调度栈的
 	// 局部 ctx 上，handler 必须经 ContextWithSelectionProfitGate 重放后才能在
 	// 调度栈之外做抢槽后终检与准入后粘性绑定。
@@ -689,8 +708,33 @@ func (r *AccountSelectionResult) ProfitGateActive() bool {
 	return r != nil && r.profitGate != nil
 }
 
+// StickyInitialAccountID 返回选号入口在实际生效分组上观测到的既有粘性绑定账号 ID。
+func (r *AccountSelectionResult) StickyInitialAccountID() int64 {
+	if r == nil {
+		return 0
+	}
+	return r.stickyInitialAccountID
+}
+
+// StickyInitialKnown 报告选号入口是否明确观测到了既有绑定状态（非缓存读取错误）。
+func (r *AccountSelectionResult) StickyInitialKnown() bool {
+	return r != nil && r.stickyInitialKnown
+}
+
+// StickySessionCleared 报告本次选号是否因既有绑定账号不可用而主动删除了粘性绑定。
+func (r *AccountSelectionResult) StickySessionCleared() bool {
+	return r != nil && r.stickySessionCleared
+}
+
+// StickySessionBound 报告本次选号是否在转发前向缓存写入了临时粘性绑定。
+func (r *AccountSelectionResult) StickySessionBound() bool {
+	return r != nil && r.stickySessionBound
+}
+
 // ClaudeUsage 表示Claude API返回的usage信息
 type ClaudeUsage struct {
+	compaction                 *anthropicCompactionUsage
+	compactionTopPending       bool
 	antiDistillationCacheKnown bool
 	antiDistillationCacheRead  int
 	antiDistillationInvalid    bool
@@ -701,7 +745,12 @@ type ClaudeUsage struct {
 	CacheReadInputTokens       int `json:"cache_read_input_tokens"`
 	CacheCreation5mTokens      int // 5分钟缓存创建token（来自嵌套 cache_creation 对象）
 	CacheCreation1hTokens      int // 1小时缓存创建token（来自嵌套 cache_creation 对象）
+	ImageInputTokens           int `json:"image_input_tokens,omitempty"`
+	ImageCacheReadTokens       int `json:"image_cache_read_tokens,omitempty"`
 	ImageOutputTokens          int `json:"image_output_tokens,omitempty"`
+	AudioInputTokens           int `json:"audio_input_tokens,omitempty"`
+	AudioCacheReadTokens       int `json:"audio_cache_read_tokens,omitempty"`
+	AudioOutputTokens          int `json:"audio_output_tokens,omitempty"`
 
 	// thinkingTokens 是 usage.output_tokens_details.thinking_tokens（output_tokens 的子集，不另计费），
 	// 只用于转 OpenAI 格式时输出 reasoning_tokens；上游给了才算数（0 也算）。
@@ -764,6 +813,8 @@ type ForwardResult struct {
 
 	// 图片生成计费字段（图片生成模型使用）
 	ImageCount int // 生成的图片数量
+	// Gemini 的 ImageCount 可来自模型名兜底，只有实际返回图片时才检查用量明细。
+	geminiImageOutputObserved bool
 	// ImageEndpoint 标记请求来自专用图片端点（/v1/images/*、图片模型端点）。
 	// 分组 image_count_billing 开关只对这类请求生效，混合的 Responses/Chat/WS
 	// 请求带图片工具时仍按 token 计费。
@@ -917,7 +968,8 @@ func (e *UpstreamFailoverError) ShouldReportAccountScheduleFailure() bool {
 // Error() 保持原字符串以兼容现有日志/检索；调用方应通过 errors.As
 // 提取 RawData 并构造 UpstreamFailoverError.ResponseBody。
 type sseStreamErrorEventError struct {
-	RawData string
+	RawData       string
+	ObservedUsage *ClaudeUsage
 }
 
 func (e *sseStreamErrorEventError) Error() string { return "have error in stream" }
@@ -1171,6 +1223,40 @@ func (s *GatewayService) BindStickySessionUnlessRebound(ctx context.Context, gro
 	return s.BindStickySession(ctx, groupID, sessionHash, accountID)
 }
 
+type stickySelectionTrackerKey struct{}
+
+type stickySelectionTracker struct {
+	initialAccountID int64
+	initialKnown     bool
+	cleared          bool
+	bound            bool
+}
+
+func withStickySelectionTracker(ctx context.Context) (context.Context, *stickySelectionTracker) {
+	tracker := &stickySelectionTracker{}
+	return context.WithValue(ctx, stickySelectionTrackerKey{}, tracker), tracker
+}
+
+func stickySelectionTrackerFromContext(ctx context.Context) *stickySelectionTracker {
+	if ctx == nil {
+		return nil
+	}
+	tracker, _ := ctx.Value(stickySelectionTrackerKey{}).(*stickySelectionTracker)
+	return tracker
+}
+
+func markStickySelectionCleared(ctx context.Context) {
+	if tracker := stickySelectionTrackerFromContext(ctx); tracker != nil {
+		tracker.cleared = true
+	}
+}
+
+func markStickySelectionBound(ctx context.Context) {
+	if tracker := stickySelectionTrackerFromContext(ctx); tracker != nil {
+		tracker.bound = true
+	}
+}
+
 // bindGatewayStickySessionDuringSelection preserves the normal eager sticky
 // behavior unless a profit gate is installed. Profit-controlled requests bind
 // only after the terminal post-slot check, otherwise a rejected candidate could
@@ -1179,32 +1265,86 @@ func (s *GatewayService) bindGatewayStickySessionDuringSelection(ctx context.Con
 	if gatewayProfitControlGateActive(ctx) {
 		return nil
 	}
-	return s.BindStickySession(ctx, groupID, sessionHash, accountID)
-}
-
-// BindStickySessionAfterProfitAdmission records a terminally admitted
-// account. Without a profit gate it preserves the pre-existing eager binding
-// behavior at the handler bind points. With a gate it never replaces a
-// different binding that already exists: a temporarily ineligible sticky
-// account remains bound and automatically becomes eligible again if its
-// account rate recovers.
-func (s *GatewayService) BindStickySessionAfterProfitAdmission(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
 	if sessionHash == "" || accountID <= 0 || s.cache == nil {
 		return nil
 	}
+	err := s.BindStickySession(ctx, groupID, sessionHash, accountID)
+	if err == nil {
+		markStickySelectionBound(ctx)
+	}
+	return err
+}
+
+// RollbackTentativeStickySession reverts a tentative sticky binding written
+// before forwarding when the request fails without serving the session. Only a
+// key still pointing to expectedAccountID is modified; a binding written by a
+// concurrent request survives untouched. When restoreAccountID > 0, the key is
+// restored to restoreAccountID; otherwise it is deleted.
+func (s *GatewayService) RollbackTentativeStickySession(ctx context.Context, groupID *int64, sessionHash string, expectedAccountID int64, restoreAccountID int64) error {
+	if sessionHash == "" || expectedAccountID <= 0 || s.cache == nil {
+		return nil
+	}
+	if expectedAccountID == restoreAccountID {
+		return nil
+	}
+	gid := derefGroupID(groupID)
+	if cache, ok := s.cache.(GatewayStickySessionRollbackCache); ok {
+		_, err := cache.CompareAndRollbackSessionAccountID(ctx, gid, sessionHash, expectedAccountID, restoreAccountID, stickySessionTTL)
+		return err
+	}
+	current, err := s.cache.GetSessionAccountID(ctx, gid, sessionHash)
+	if err != nil || current != expectedAccountID {
+		return nil
+	}
+	if restoreAccountID > 0 {
+		return s.cache.SetSessionAccountID(ctx, gid, sessionHash, restoreAccountID, stickySessionTTL)
+	}
+	return s.cache.DeleteSessionAccountID(ctx, gid, sessionHash)
+}
+
+// RefreshStickySessionIfBound refreshes the sticky session TTL when the session
+// is still bound to accountID (or writes it when absent), without overwriting a
+// concurrent rebinding to a different account.
+func (s *GatewayService) RefreshStickySessionIfBound(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
+	return s.BindStickySessionUnlessRebound(ctx, groupID, sessionHash, accountID, nil)
+}
+
+// BindStickySessionAfterProfitAdmissionStatus records a terminally admitted
+// account and reports whether this call wrote a binding to cache. Without a
+// profit gate it writes unconditionally. With a gate it writes only when no
+// binding currently exists (or already holds accountID) so a temporarily
+// ineligible sticky account remains bound.
+func (s *GatewayService) BindStickySessionAfterProfitAdmissionStatus(ctx context.Context, groupID *int64, sessionHash string, accountID int64) (bool, error) {
+	if sessionHash == "" || accountID <= 0 || s.cache == nil {
+		return false, nil
+	}
 	if !gatewayProfitControlGateActive(ctx) {
-		return s.BindStickySession(ctx, groupID, sessionHash, accountID)
+		err := s.BindStickySession(ctx, groupID, sessionHash, accountID)
+		return err == nil, err
 	}
 	existingAccountID, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), sessionHash)
 	if err != nil && !errors.Is(err, ErrStickySessionNotFound) {
 		// 读失败时无法判断既有绑定，保守跳过而不是冒着覆盖健康绑定的风险写入。
 		slog.Warn("profit_control_sticky_binding_read_failed", "group_id", derefGroupID(groupID), "account_id", accountID, "error", err)
-		return nil
+		return false, nil
 	}
 	if existingAccountID > 0 && existingAccountID != accountID {
-		return nil
+		return false, nil
 	}
-	return s.BindStickySession(ctx, groupID, sessionHash, accountID)
+	err = s.BindStickySession(ctx, groupID, sessionHash, accountID)
+	return err == nil, err
+}
+
+// BindStickySessionAfterProfitAdmission records a terminally admitted account.
+func (s *GatewayService) BindStickySessionAfterProfitAdmission(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
+	_, err := s.BindStickySessionAfterProfitAdmissionStatus(ctx, groupID, sessionHash, accountID)
+	return err
+}
+
+// ShouldClearStickyAccount reports whether account is currently unschedulable
+// or model-rate-limited for requestedModel and should clear its sticky binding.
+func (s *GatewayService) ShouldClearStickyAccount(account *Account, requestedModel string) bool {
+	return shouldClearStickySession(account, requestedModel)
 }
 
 // GetCachedSessionAccountID retrieves the account ID bound to a sticky session.
@@ -1626,6 +1766,18 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 }
 
 func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
+	// The shared catalog is keyed by group/platform, not by account policy.
+	if len(apiKeyAccountIDs(ctx)) > 0 {
+		accounts, err := s.listModelCatalogAccounts(ctx, groupID)
+		if err != nil {
+			return []string{}
+		}
+		accounts = filterAPIKeyGroupAccounts(ctx, accounts)
+		if len(accounts) == 0 {
+			return []string{}
+		}
+		return availableModelsFromAccounts(accounts, groupID, platform)
+	}
 	cacheKey := modelsListCacheKey(groupID, platform)
 	s.modelCatalogMu.RLock()
 	generation := s.modelsListGeneration
@@ -1704,11 +1856,15 @@ func availableModelsFromAccounts(accounts []Account, groupID *int64, platform st
 			modelSet[model] = struct{}{}
 			hasAnyMapping = true
 		}
-		if len(mapping) == 0 && acc.IsOllamaCloud() {
-			// ollama_cloud 空 mapping：extra.allowed_models 清单即公开模型
-			// 列表（空映射下公开名=出站名）；无清单（deny-all）账号不贡献
-			// 任何模型名，与 IsModelSupported 的运行时白名单语义一致。
-			if allowed := ollamaCloudOutboundModelNames(&acc); len(allowed) > 0 {
+		if len(mapping) == 0 && acc.IsSystemOneCapable() {
+			// System One 账号（TypeSafe / Ollama Cloud）空 mapping：
+			// extra.allowed_models 清单即公开模型列表（空映射下公开名=出站名）；
+			// 无清单账号不贡献额外模型名，与 IsModelSupported 的运行时语义一致。
+			allowed := acc.GetConfiguredAllowedModels()
+			if acc.IsOllamaCloud() {
+				allowed = ollamaCloudOutboundModelNames(&acc)
+			}
+			if len(allowed) > 0 {
 				hasAnyMapping = true
 				for _, model := range allowed {
 					if acc.IsModelAllowedInGroup(groupID, model) {
@@ -1803,7 +1959,8 @@ func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, gro
 	}
 
 	cacheKey := compositeModelOwnershipCacheKey(groupID, model)
-	if s.modelsListCache != nil {
+	useCache := s.modelsListCache != nil && len(apiKeyAccountIDs(ctx)) == 0
+	if useCache {
 		if cached, found := s.modelsListCache.Get(cacheKey); found {
 			if ownership, ok := cached.(CompositeModelOwnership); ok {
 				return cloneCompositeModelOwnership(ownership), nil
@@ -1814,6 +1971,9 @@ func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, gro
 	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(ctx, &groupID, compositeOwnershipQueryPlatforms(), true)
 	if err != nil {
 		return CompositeModelOwnership{}, err
+	}
+	if !useCache {
+		accounts = filterAPIKeyGroupAccounts(ctx, accounts)
 	}
 
 	oauthClaimed := false
@@ -1861,7 +2021,7 @@ func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, gro
 			ownership.CandidatePlatforms = normalizeCompositeCandidatePlatforms(candidates)
 		}
 	}
-	if s.modelsListCache != nil {
+	if useCache {
 		s.modelsListCache.Set(cacheKey, cloneCompositeModelOwnership(ownership), s.modelsListCacheTTL)
 	}
 	return ownership, nil

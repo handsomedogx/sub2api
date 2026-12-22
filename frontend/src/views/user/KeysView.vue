@@ -23,6 +23,12 @@
               :options="statusFilterOptions"
               @update:model-value="onStatusFilterChange"
             />
+            <span v-if="appStore.cachedPublicSettings?.teams_enabled === true && !authStore.isSimpleMode" class="inline-flex items-center gap-2">
+              <RouterLink to="/teams?tab=keys" class="text-sm font-medium text-primary-700 hover:underline dark:text-primary-300" data-testid="team-keys-shortcut">
+                {{ t('teams.workspace.teamKeys') }} →
+              </RouterLink>
+              <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" />
+            </span>
             <div class="relative flex flex-wrap items-center gap-2" data-test="key-usage-date-range">
               <span class="text-sm text-gray-600 dark:text-gray-300">{{ t('keys.usageDateRange') }}</span>
               <DateRangePicker
@@ -132,7 +138,11 @@
           </template>
 
           <template #cell-key="{ value, row }">
-            <div class="flex items-center gap-2">
+            <span v-if="row.pelican_self_test" class="rounded-md bg-primary-50 px-2 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
+              {{ t('pelicanTests.self.managedKey') }}
+            </span>
+            <span v-else-if="!value">{{ t('apps.managed') }}</span>
+            <div v-else class="flex items-center gap-2">
               <code class="code text-xs">
                 {{ maskApiKey(value) }}
               </code>
@@ -174,9 +184,10 @@
             <div class="key-group-cell group/dropdown relative">
               <button
                 :ref="(el) => setGroupButtonRef(row.id, el)"
+                :disabled="!row.key"
                 @click="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1 ? editKey(row) : openGroupSelector(row)"
-                class="key-group-control -mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 dark:hover:bg-dark-700"
-                :title="t('keys.clickToChangeGroup')"
+                class="key-group-control -mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 disabled:pointer-events-none dark:hover:bg-dark-700"
+                :title="row.key ? t('keys.clickToChangeGroup') : undefined"
               >
                 <GroupBadge
                   v-if="row.group"
@@ -196,8 +207,9 @@
                   t('keys.noGroup')
                 }}</span>
                 <span v-if="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1" class="key-group-hint text-xs text-primary-600">{{ t('keys.multiGroupCount', { count: row.group_ids.length }) }}</span>
-                <span v-else class="key-group-hint text-xs text-gray-500 dark:text-gray-400">{{ t('keys.selectGroup') }}</span>
+                <span v-else-if="row.key" class="key-group-hint text-xs text-gray-500 dark:text-gray-400">{{ t('keys.selectGroup') }}</span>
                 <svg
+                  v-if="row.key"
                   class="h-3.5 w-3.5 text-gray-400 opacity-60 transition-opacity group-hover/dropdown:opacity-100"
                   fill="none"
                   stroke="currentColor"
@@ -462,7 +474,17 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1 max-lg:flex-wrap">
+            <button
+              v-if="row.pelican_self_test"
+              type="button"
+              class="inline-flex items-center gap-1 rounded-lg p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+              @click="confirmDelete(row)"
+            >
+              <Icon name="trash" size="sm" />
+              {{ t('common.delete') }}
+            </button>
+            <a v-else-if="!row.key" href="/settings/app-grants" class="text-primary-600">{{ t('apps.grants') }}</a>
+            <div v-else class="flex items-center gap-1 max-lg:flex-wrap">
               <button
                 v-if="isCodexQuickConfigPlatform(row.group?.platform)"
                 @click="openCodexQuickConfigModal(row)"
@@ -729,13 +751,14 @@
         </div>
 
         <div v-if="showEditModal && authStore.isAdmin" class="rounded-xl border border-gray-200 p-4 dark:border-dark-600">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <button type="button" class="btn btn-secondary" data-test="edit-key-model-policy" @click="showModelPolicy = true">
               {{ t('apiKeyModelPolicy.title') }}
             </button>
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.apiKeyModelPolicy" :user-id="authStore.user?.id" />
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.apiKeyLongContext" :user-id="authStore.user?.id" compact />
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.apiKeyContextTokenLimit" :user-id="authStore.user?.id" compact />
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.apiKeyAccountAllowlist" :user-id="authStore.user?.id" compact />
           </div>
           <p class="mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('apiKeyModelPolicy.scopeHint') }}</p>
         </div>
@@ -1188,7 +1211,7 @@
     <ConfirmDialog
       :show="showDeleteDialog"
       :title="t('keys.deleteKey')"
-      :message="t('keys.deleteConfirmMessage', { name: selectedKey?.name })"
+      :message="t(selectedKey?.pelican_self_test ? 'pelicanTests.self.deleteKey' : 'keys.deleteConfirmMessage', { name: selectedKey?.name })"
       :confirm-text="t('common.delete')"
       :cancel-text="t('common.cancel')"
       :danger="true"
@@ -1350,7 +1373,7 @@
 </template>
 
 <script setup lang="ts">
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
@@ -1529,7 +1552,7 @@ const showBulkEditModal = ref(false)
 const selectedApiKeys = computed(() => apiKeys.value.filter((key) => selectedIds.value.includes(key.id)))
 
 const handleSelectionChange = (ids: Array<string | number>) => {
-  const visibleIds = new Set(apiKeys.value.map((key) => key.id))
+  const visibleIds = new Set(apiKeys.value.filter(key => key.key).map((key) => key.id))
   selectedIds.value = [...new Set(ids.map(Number))].filter((id) => visibleIds.has(id))
 }
 
@@ -1686,15 +1709,27 @@ const showCodexQuickConfigModal = ref(false)
 const showColumnDropdown = ref(false)
 const pendingCcsRow = ref<ApiKey | null>(null)
 const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')
-const ccsClientOptions = computed(() => selectingCodexTransport.value
-  ? [
+const ccsClientOptions = computed(() => {
+  if (selectingCodexTransport.value) {
+    return [
       { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
       { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket' }
     ] as const
-  : [
+  }
+  if (pendingCcsRow.value?.group?.platform === 'composite') {
+    // Composite Responses WebSocket only reaches OpenAI/Grok targets, so Codex
+    // is imported over HTTP (same as the composite Codex config in UseKeyModal).
+    return [
       { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
+      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
       { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
-    ] as const)
+    ] as const
+  }
+  return [
+    { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
+    { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
+  ] as const
+})
 const selectedKey = ref<ApiKey | null>(null)
 const selectedCodexQuickConfigPlatform = computed(() => {
   const platform = selectedKey.value?.group?.platform
@@ -2442,7 +2477,7 @@ const importToMagpie = (row: ApiKey) => {
 const importToCcswitch = (row: ApiKey) => {
   const platform = row.group?.platform || 'anthropic'
 
-  if (platform === 'antigravity' || platform === 'openai') {
+  if (platform === 'antigravity' || platform === 'openai' || platform === 'composite') {
     pendingCcsRow.value = row
     return
   }

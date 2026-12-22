@@ -8,6 +8,8 @@ import Pagination from '@/components/common/Pagination.vue'
 import type { PelicanGroupTestPlan, PelicanGroupTestResult } from '@/api/admin/pelicanTests'
 
 const api = vi.hoisted(() => ({
+  getQuestionBank: vi.fn(),
+  updateQuestionBank: vi.fn(),
   listPlans: vi.fn(),
   createPlan: vi.fn(),
   updatePlan: vi.fn(),
@@ -20,6 +22,8 @@ const api = vi.hoisted(() => ({
 }))
 const { getGroups, fetchPublicSettings } = vi.hoisted(() => ({ getGroups: vi.fn(), fetchPublicSettings: vi.fn() }))
 vi.mock('@/api/admin/pelicanTests', () => ({ pelicanTestsAPI: api }))
+vi.mock('@/api/pelicanSelf', () => ({ pelicanSelf: { settings: async () => ({ enabled: false, group_ids: [] }) } }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' } }) }))
 vi.mock('@/api', () => ({ adminAPI: { groups: { getAll: getGroups } } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ fetchPublicSettings }) }))
 vi.mock('vue-i18n', async () => ({
@@ -72,7 +76,7 @@ const mountView = () => mount(PelicanTestsView, {
         name: 'VueDraggable', props: ['modelValue', 'disabled', 'handle'], emits: ['update:modelValue'],
         template: '<div><slot /></div>',
       },
-      BaseDialog: { props: ['show', 'title'], template: '<div v-if="show" class="dialog"><h3>{{ title }}</h3><slot /><slot name="footer" /></div>' },
+      BaseDialog: { props: { show: Boolean, title: String }, template: '<div v-if="show" class="dialog"><h3>{{ title }}</h3><slot /><slot name="footer" /></div>' },
       PelicanShowcaseApiDialog: {
         props: ['show', 'enabled'],
         template: '<div v-if="show" data-testid="api-info-dialog" :data-enabled="enabled" />',
@@ -171,6 +175,88 @@ describe('PelicanTestsView', () => {
     expect(orderIDs()).toEqual(['pelican-order-group-5', 'pelican-order-group-4'])
     expect(planIDs()).toEqual(['pelican-plan-8', 'pelican-plan-7'])
     expect(wrapper.get('[data-testid="pelican-showcase-save"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('edits the shared bank on demand and protects the last prompt', async () => {
+    const original = { id: 'old', prompt: 'Draw a fish', criteria: ['Fins'] }
+    const added = { id: 'issued', prompt: 'Draw a tree', criteria: ['Leaves', 'Wind'] }
+    const edited = { ...added, prompt: 'Draw a forest' }
+    api.getQuestionBank.mockResolvedValue({ revision: 0, questions: [original] })
+    api.updateQuestionBank
+      .mockResolvedValueOnce({ revision: 1, questions: [original, added] })
+      .mockResolvedValueOnce({ revision: 2, questions: [original, edited] })
+      .mockResolvedValueOnce({ revision: 3, questions: [edited] })
+    wrapper = mountView()
+    await flushPromises()
+    expect(api.getQuestionBank).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid=pelican-bank-open]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid=pelican-bank-delete]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid=pelican-bank-add]').trigger('click')
+    expect(wrapper.get('[data-testid=pelican-bank-save]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid=pelican-bank-prompt]').setValue(' Draw a tree ')
+    await wrapper.get('[data-testid=pelican-bank-criteria]').setValue('Leaves\n  \nWind')
+    await wrapper.get('#pelican-bank-editor').trigger('submit')
+    await flushPromises()
+    expect(api.updateQuestionBank).toHaveBeenLastCalledWith({ revision: 0, questions: [original, { ...added, id: '' }] })
+    await wrapper.findAll('[data-testid=pelican-bank-edit]')[1].trigger('click')
+    await wrapper.get('[data-testid=pelican-bank-prompt]').setValue(edited.prompt)
+    await wrapper.get('#pelican-bank-editor').trigger('submit')
+    await flushPromises()
+    expect(api.updateQuestionBank).toHaveBeenLastCalledWith({ revision: 1, questions: [original, edited] })
+    await wrapper.get('[data-testid=pelican-bank-delete]').trigger('click')
+    expect(api.updateQuestionBank).toHaveBeenCalledTimes(2)
+    await wrapper.get('[data-testid=pelican-bank-confirm-delete]').trigger('click')
+    await flushPromises()
+    expect(api.updateQuestionBank).toHaveBeenLastCalledWith({ revision: 2, questions: [edited] })
+    expect(wrapper.get('[data-testid=pelican-bank-item]').text()).toContain('Draw a forest')
+    expect(wrapper.get('[data-testid=pelican-bank-delete]').attributes('disabled')).toBeDefined()
+    expect(api.updatePlan).not.toHaveBeenCalled()
+    expect(api.runPlan).not.toHaveBeenCalled()
+  })
+
+  it('preserves draft text on conflicting writes and keeps the editor notice separate', async () => {
+    const key = 'sub2api:new-feature-notices:v1:41'
+    localStorage.setItem(key, JSON.stringify(['pelican-random-question-bank']))
+    api.getQuestionBank.mockResolvedValue({ revision: 2, questions: [{ id: 'one', prompt: 'Old', criteria: [] }] })
+    api.updateQuestionBank.mockRejectedValue({ reason: 'PELICAN_BANK_CONFLICT' })
+    wrapper = mountView()
+    await wrapper.get('[data-testid=new-feature-badge]').trigger('click')
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['pelican-random-question-bank', 'pelican-question-bank-editor'])
+    await wrapper.get('[data-testid=pelican-bank-open]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid=pelican-bank-edit]').trigger('click')
+    await wrapper.get('[data-testid=pelican-bank-prompt]').setValue('Unsaved')
+    await wrapper.get('#pelican-bank-editor').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toBe('pelicanTests.bank.conflict')
+    expect(wrapper.get<HTMLTextAreaElement>('[data-testid=pelican-bank-prompt]').element.value).toBe('Unsaved')
+    expect(wrapper.find('[data-testid=pelican-bank-save]').exists()).toBe(false)
+    wrapper.unmount()
+    setActivePinia(createPinia())
+    wrapper = mountView()
+    expect(wrapper.find('[data-testid=pelican-bank-open] + [data-testid=new-feature-badge]').exists()).toBe(false)
+  })
+
+  it('shares the self-test notice across the entry and dialog without reviving the bank notice', async () => {
+    const key = 'sub2api:new-feature-notices:v1:41'
+    const badge = '[data-testid=new-feature-badge]'
+    localStorage.setItem(key, JSON.stringify(['pelican-question-bank-editor']))
+    wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid=pelican-bank-open] + ' + badge).exists()).toBe(false)
+    expect(wrapper.find('[data-testid=self-settings] + ' + badge).exists()).toBe(true)
+    await wrapper.get('[data-testid=self-settings]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll(badge)).toHaveLength(2)
+    await wrapper.get('.dialog ' + badge).trigger('click')
+    expect(wrapper.find(badge).exists()).toBe(false)
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['pelican-question-bank-editor', 'pelican-self-tests'])
+    wrapper.unmount()
+    setActivePinia(createPinia())
+    wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find(badge).exists()).toBe(false)
   })
 
   it('shows USD totals beside group names and preserves unknown, zero and partial costs', async () => {

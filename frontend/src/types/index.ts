@@ -229,6 +229,8 @@ export interface LoginAgreementDocument {
   content_md: string
 }
 
+export type ModelPlazaMode = 'v1' | 'v2'
+
 export interface PublicSettings {
  teams_enabled?:boolean
  subsites_enabled?:boolean
@@ -276,6 +278,7 @@ export interface PublicSettings {
   risk_control_enabled: boolean
   table_default_page_size: number
   table_page_size_options: number[]
+  catfk_enabled?: boolean
   custom_menu_items: CustomMenuItem[]
   custom_endpoints: CustomEndpoint[]
   linuxdo_oauth_enabled: boolean
@@ -317,7 +320,11 @@ export interface PublicSettings {
   api_key_multi_group_enabled?: boolean
   /** Mirrors payment config BALANCE_PAYMENT_DISABLED; true = balance top-up closed (subscription-only site). */
   payment_balance_disabled: boolean
+  public_transit_enabled: boolean
+  public_transit_page_enabled: boolean
   model_plaza_enabled: boolean
+  /** V1 lists models by group. V2 compares groups by model. Defaults to V1. */
+  model_plaza_mode?: ModelPlazaMode
   model_plaza_require_auth: boolean
   plugin_management_enabled: boolean
   /** Opt-in support tickets (sidebar「网站工单」for users and admins). */
@@ -413,6 +420,7 @@ export interface Announcement {
   content: string
   status: AnnouncementStatus
   notify_mode: AnnouncementNotifyMode
+  show_in_header?: boolean
   targeting: AnnouncementTargeting
   starts_at?: string
   ends_at?: string
@@ -427,6 +435,7 @@ export interface UserAnnouncement {
   title: string
   content: string
   notify_mode: AnnouncementNotifyMode
+  show_in_header?: boolean
   starts_at?: string
   ends_at?: string
   read_at?: string
@@ -439,6 +448,7 @@ export interface CreateAnnouncementRequest {
   content: string
   status?: AnnouncementStatus
   notify_mode?: AnnouncementNotifyMode
+  show_in_header?: boolean
   targeting: AnnouncementTargeting
   starts_at?: number
   ends_at?: number
@@ -449,6 +459,7 @@ export interface UpdateAnnouncementRequest {
   content?: string
   status?: AnnouncementStatus
   notify_mode?: AnnouncementNotifyMode
+  show_in_header?: boolean
   targeting?: AnnouncementTargeting
   starts_at?: number
   ends_at?: number
@@ -655,6 +666,7 @@ export interface Group {
   image_price_1k: number | null
   image_price_2k: number | null
   image_price_4k: number | null
+  image_price_8k: number | null
   video_rate_independent: boolean
   video_rate_multiplier: number
   video_price_480p: number | null
@@ -813,6 +825,7 @@ export interface ApiKey {
   id: number
   user_id: number
   key: string
+  pelican_self_test?: boolean
   name: string
   group_id: number | null
   status: 'active' | 'inactive' | 'quota_exhausted' | 'expired'
@@ -845,6 +858,7 @@ export interface ApiKey {
   reasoning_effort?: string
   allow_long_context?: boolean
   context_token_limit?: number
+  allowed_account_ids?: number[]
 }
 
 export interface ApiKeyConcurrencySnapshot {
@@ -925,6 +939,7 @@ export interface CreateGroupRequest {
   image_price_1k?: number | null
   image_price_2k?: number | null
   image_price_4k?: number | null
+  image_price_8k?: number | null
   video_rate_independent?: boolean
   video_rate_multiplier?: number
   video_price_480p?: number | null
@@ -1002,6 +1017,7 @@ export interface UpdateGroupRequest {
   image_price_1k?: number | null
   image_price_2k?: number | null
   image_price_4k?: number | null
+  image_price_8k?: number | null
   video_rate_independent?: boolean
   video_rate_multiplier?: number
   video_price_480p?: number | null
@@ -1544,6 +1560,8 @@ export interface Account {
     }
     codex_referral_snapshot?: import('./openaiReferrals').OpenAIReferralEligibility | null
     auto_reset_credit_enabled?: boolean
+    auto_reset_credit_5h_disabled?: boolean
+    auto_reset_credit_7d_disabled?: boolean
     auto_reset_credit_5h_threshold?: number
     auto_reset_credit_7d_threshold?: number
     codex_auto_reset_credit_state?: {
@@ -1845,7 +1863,7 @@ export interface CodexUsageSnapshot {
 }
 
 export type OpenAICompactMode = 'auto' | 'force_on' | 'force_off'
-export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions'
+export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions' | 'follow_inbound'
 export type OpenAIEndpointCapability = 'chat_completions' | 'embeddings' | 'seedance' | 'videos'
 
 export interface OpenAICompactState {
@@ -1858,6 +1876,7 @@ export interface OpenAICompactState {
 
 export interface OpenAIResponsesState {
   openai_responses_mode?: OpenAIResponsesMode
+  openai_azure_response_headers?: boolean
   openai_responses_supported?: boolean
 }
 
@@ -2550,28 +2569,25 @@ export interface UserSubscription {
   group?: Group
 }
 
+export interface UsageWindowProgress {
+  limit_usd: number
+  used_usd: number
+  remaining_usd: number
+  percentage: number
+  window_start: string
+  resets_at: string
+  resets_in_seconds: number
+}
+
 export interface SubscriptionProgress {
-  subscription_id: number
-  daily: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  weekly: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  monthly: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  expires_at: string | null
-  days_remaining: number | null
+  id: number
+  group_name: string
+  expires_at: string
+  expires_in_days: number
+  // Inactive and reset windows are omitted from the response.
+  daily?: UsageWindowProgress
+  weekly?: UsageWindowProgress
+  monthly?: UsageWindowProgress
 }
 
 export interface AssignSubscriptionRequest {

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -61,6 +62,10 @@ type Account struct {
 	Schedulable       bool
 	PerformancePaused bool
 
+	// Only scheduler metadata sets this hint. It must never authorize forwarding
+	// without rechecking the hydrated account and its actual workspace.
+	SchedulerCodexVideoReadEligible bool `json:",omitempty"`
+
 	RateLimitedAt    *time.Time
 	RateLimitResetAt *time.Time
 	OverloadUntil    *time.Time
@@ -82,37 +87,29 @@ type Account struct {
 
 	// Request-local transport binding only; never persisted or exported. Final
 	// admission compares the neutral gateway identity before rebuilding a view.
-	gatewayProtocolSource  *Account
-	gatewayProtocolModel   string
-	gatewayBindingModel    string
-	gatewayMessagesView    *Account
-	gatewaySelectionTarget string
-
-	// model_mapping 热路径缓存（非持久化字段）
-	modelMappingCache               map[string]string
-	modelMappingCacheReady          bool
-	modelMappingCacheCredentialsPtr uintptr
-	modelMappingCacheRawPtr         uintptr
-	modelMappingCacheRawLen         int
-	modelMappingCacheRawSig         uint64
-	modelMappingCacheRuntimeVersion uint64
-	modelMappingCacheMode           string
-	// modelMappingCacheShared 为 true 时缓存来自只读共享母本（见 PrepareSharedSnapshot），
-	// 指针、长度与运行时版本匹配即直接复用预解析结果，不计算签名。
-	modelMappingCacheShared bool
-
-	// header_overrides 热路径缓存（非持久化字段，同 model_mapping 缓存先例）
-	headerOverrideCache               map[string]string
-	headerOverrideCacheReady          bool
-	headerOverrideCacheCredentialsPtr uintptr
-	headerOverrideCacheRawPtr         uintptr
-	headerOverrideCacheRawLen         int
-	headerOverrideCacheRawSig         uint64
+	upstreamModelProtocolSource *Account
+	gatewayProtocolSource       *Account
+	gatewayProtocolModel        string
+	gatewayBindingModel         string
+	gatewayMessagesView         *Account
+	gatewaySelectionTarget      string
+	// Prepared before publication, never mutated by readers. Account is
+	// copied by value, so it must not embed a mutex or an atomic.Pointer.
+	preparedMapping     *accountMappingSnapshot
+	modelMappingCache   *accountMappingSnapshot
+	headerOverrideCache *accountMappingSnapshot
 }
 
 type OpenAIEndpointCapability string
 
 const openAILongContextBillingEnabledKey = "openai_long_context_billing_enabled"
+
+// OpenAIIgnoreDefaultServiceTierDowngradeExtraKey opts an OpenAI API-key account
+// into treating terminal "default" response service_tier echoes as
+// non-authoritative (matching the private ChatGPT/Codex OAuth backend contract).
+// Intended for API-key accounts backed by Codex relays or third-party Codex
+// upstreams so Fast/Ultrafast requests are not downgraded to Standard billing.
+const OpenAIIgnoreDefaultServiceTierDowngradeExtraKey = "openai_ignore_default_service_tier_downgrade"
 
 const (
 	OpenAIEndpointCapabilityChatCompletions OpenAIEndpointCapability = "chat_completions"
@@ -124,6 +121,8 @@ const (
 	// entitlement probe was forbidden. Video status lookups intentionally do not
 	// require this capability so already-submitted requests remain queryable.
 	OpenAIEndpointCapabilityGrokMediaGeneration OpenAIEndpointCapability = "grok_media_generation"
+	// OpenAIEndpointCapabilityCodexVideoRead covers direct OpenAI OAuth and explicitly enabled API Key routes.
+	OpenAIEndpointCapabilityCodexVideoRead OpenAIEndpointCapability = "codex_video_read"
 	// OpenAIEndpointCapabilityResponses 表示上游确实提供 /v1/responses 端点。
 	// 与其他能力不同：支持状态来自 accounts.extra 的自动探测标记
 	// （openai_responses_supported / openai_responses_mode），而非
@@ -845,56 +844,51 @@ func stringMappingFromRaw(raw any) map[string]string {
 	}
 }
 
+// Keep the parsed map and its identity together. Cache entries are immutable;
+// the lock only protects publication on unprepared accounts. Copies sharing
+// credentials use the same stripe without retaining credentials globally.
+type accountMappingSnapshot struct {
+	credentials, raw   uintptr
+	length             int
+	signature, version uint64
+	mode               string
+	values             map[string]string
+}
+
+var accountMappingLocks [256]sync.Mutex
+
+func mappingLock(credentials uintptr) *sync.Mutex {
+	return &accountMappingLocks[(credentials>>4)&255]
+}
+
 func (a *Account) GetModelMapping() map[string]string {
-	runtimeVersion := xai.RuntimeModelMappingVersion()
-	credentialsPtr := mapPtr(a.Credentials)
-	rawMapping, _ := a.Credentials["model_mapping"].(map[string]any)
-	rawPtr := mapPtr(rawMapping)
-	rawLen := len(rawMapping)
+	version := xai.RuntimeModelMappingVersion()
+	credentials := mapPtr(a.Credentials)
+	raw, _ := a.Credentials["model_mapping"].(map[string]any)
+	ptr := mapPtr(raw)
 	mode := a.GetCredential(OpenAIModelMappingModeKey)
-	rawSig := uint64(0)
-	rawSigReady := false
-
-	if a.modelMappingCacheReady &&
-		a.modelMappingCacheCredentialsPtr == credentialsPtr &&
-		a.modelMappingCacheRawPtr == rawPtr &&
-		a.modelMappingCacheRawLen == rawLen &&
-		a.modelMappingCacheMode == mode &&
-		a.modelMappingCacheRuntimeVersion == runtimeVersion {
-		if a.modelMappingCacheShared {
-			return a.modelMappingCache
-		}
-		rawSig = modelMappingSignature(rawMapping)
-		rawSigReady = true
-		if a.modelMappingCacheRawSig == rawSig {
-			return a.modelMappingCache
-		}
+	if c := a.preparedMapping; c != nil && c.credentials == credentials && c.raw == ptr && c.length == len(raw) && c.version == version && c.mode == mode {
+		return c.values
 	}
-
-	mapping := a.resolveModelMapping(rawMapping)
+	sig := modelMappingSignature(raw)
+	mu := mappingLock(credentials)
+	mu.Lock()
+	defer mu.Unlock()
+	if c := a.modelMappingCache; c != nil && c.credentials == credentials && c.raw == ptr && c.length == len(raw) && c.version == version && c.signature == sig && c.mode == mode {
+		return c.values
+	}
+	values := a.resolveModelMapping(raw)
 	if a.hasOAuthInitialModelSelection() {
 		filtered := make(map[string]string)
-		for source, target := range mapping {
+		for source, target := range values {
 			if a.oauthInitialSelectionAllows(source) && a.oauthInitialSelectionAllows(target) {
 				filtered[source] = target
 			}
 		}
-		mapping = filtered
+		values = filtered
 	}
-	if !rawSigReady {
-		rawSig = modelMappingSignature(rawMapping)
-	}
-
-	a.modelMappingCache = mapping
-	a.modelMappingCacheReady = true
-	a.modelMappingCacheCredentialsPtr = credentialsPtr
-	a.modelMappingCacheRawPtr = rawPtr
-	a.modelMappingCacheRawLen = rawLen
-	a.modelMappingCacheRawSig = rawSig
-	a.modelMappingCacheRuntimeVersion = runtimeVersion
-	a.modelMappingCacheMode = mode
-	a.modelMappingCacheShared = false
-	return mapping
+	a.modelMappingCache = &accountMappingSnapshot{credentials: credentials, raw: ptr, length: len(raw), signature: sig, version: version, mode: mode, values: values}
+	return values
 }
 
 // PrepareSharedSnapshot 预解析模型映射，并把账号标记为只读共享母本。
@@ -907,13 +901,19 @@ func (a *Account) PrepareSharedSnapshot() {
 	if a == nil {
 		return
 	}
+	a.preparedMapping = nil
 	a.GetModelMapping()
-	a.modelMappingCacheShared = true
+	a.preparedMapping = a.modelMappingCache
 }
 
 // SharedSnapshotCurrent 报告账号是否为 PrepareSharedSnapshot 处理过的母本，且其预解析结果对应当前的运行时模型映射版本。
 func (a *Account) SharedSnapshotCurrent() bool {
-	return a != nil && a.modelMappingCacheShared && a.modelMappingCacheRuntimeVersion == xai.RuntimeModelMappingVersion()
+	if a == nil || a.preparedMapping == nil {
+		return false
+	}
+	c := a.preparedMapping
+	raw, _ := a.Credentials["model_mapping"].(map[string]any)
+	return c.version == xai.RuntimeModelMappingVersion() && c.credentials == mapPtr(a.Credentials) && c.raw == mapPtr(raw) && c.length == len(raw) && c.mode == a.GetCredential(OpenAIModelMappingModeKey)
 }
 
 func (a *Account) resolveModelMapping(rawMapping map[string]any) map[string]string {
@@ -1305,23 +1305,27 @@ func (a *Account) isModelMappingSupported(requestedModel string) bool {
 		if a.Platform == PlatformDeepseek {
 			return isDeepseekServableModel(requestedModel)
 		}
-		// ollama_cloud 运行时白名单：空映射时 extra.allowed_models 清单就是
-		// 唯一可出站白名单；既无映射也无清单则 deny-all（不支持任何模型）。
-		// 与保存期门禁 validateOllamaCloudAccountModelPricingGate 的「mapping
-		// 或清单至少其一」语义对齐。空映射下请求的公开模型名即出站名
-		// （ResolveMappedModel 原样透传），清单项又是按出站名断言过定价的，
-		// 因此对公开名做精确匹配即可；保存期门禁已确保清单不含通配符
+		// System One 平台（TypeSafe / Ollama Cloud）运行时白名单：空映射时
+		// extra.allowed_models 清单就是唯一可出站白名单；空映射下请求的公开
+		// 模型名即出站名（ResolveMappedModel 原样透传），清单项按出站名断言过
+		// 定价，因此对公开名做精确匹配即可；保存期门禁已确保清单不含通配符
 		// （通配符串无法解析到定价，保存即被拒）。
-		if a.IsOllamaCloud() {
-			allowed := ollamaCloudOutboundModelNames(a)
-			if len(allowed) == 0 {
+		// 清单缺失时的行为：Ollama Cloud deny-all（与保存期门禁的「mapping 或
+		// 清单至少其一」语义对齐）；TypeSafe 保持向后兼容的 fail-closed 默认，
+		// 只放行 jev-latest。
+		if a.IsSystemOneCapable() {
+			allowed := a.GetConfiguredAllowedModels()
+			if len(allowed) > 0 {
+				trimmed := strings.TrimSpace(requestedModel)
+				for _, model := range allowed {
+					if model == trimmed {
+						return true
+					}
+				}
 				return false
 			}
-			trimmed := strings.TrimSpace(requestedModel)
-			for _, model := range allowed {
-				if model == trimmed {
-					return true
-				}
+			if a.IsTypeSafe() {
+				return requestedModel == typesafe.JevLatestModel
 			}
 			return false
 		}
@@ -1816,6 +1820,41 @@ func (a *Account) IsOpenAILongContextBillingEnabled() bool {
 	return ok && enabled
 }
 
+// IsOpenAIIgnoreDefaultServiceTierDowngradeEnabled reports whether an OpenAI
+// API-key account explicitly ignores terminal "default" response service_tier
+// downgrades during billing.
+func (a *Account) IsOpenAIIgnoreDefaultServiceTierDowngradeEnabled() bool {
+	if a == nil || !a.IsOpenAIApiKey() || a.Extra == nil {
+		return false
+	}
+	enabled, ok := a.Extra[OpenAIIgnoreDefaultServiceTierDowngradeExtraKey].(bool)
+	if !ok || !enabled {
+		return false
+	}
+	return isCustomOpenAITierEndpoint(a.GetOpenAIBaseURL())
+}
+
+func isCustomOpenAITierEndpoint(baseURL string) bool {
+	endpoint, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || (endpoint.Scheme != "https" && endpoint.Scheme != "http") {
+		return false
+	}
+	host := strings.TrimSuffix(endpoint.Hostname(), ".")
+	return host != "" && !strings.EqualFold(host, "api.openai.com")
+}
+
+// IgnoresOpenAIDefaultServiceTierDowngrade reports whether terminal "default"
+// response service_tier values from this account's upstream are non-authoritative
+// for billing. ChatGPT/Codex OAuth-like credentials always use the private Codex
+// contract; OpenAI API-key credentials opt in explicitly when backed by a Codex
+// relay or third-party Codex upstream.
+func (a *Account) IgnoresOpenAIDefaultServiceTierDowngrade() bool {
+	if a == nil {
+		return false
+	}
+	return a.IsOpenAIOAuthLike() || a.IsOpenAIIgnoreDefaultServiceTierDowngradeEnabled()
+}
+
 func (a *Account) IsAnthropic() bool {
 	return a.Platform == PlatformAnthropic
 }
@@ -2295,6 +2334,16 @@ func (a *Account) GetOpenAISessionID() string {
 }
 
 func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapability) bool {
+	if capability == OpenAIEndpointCapabilityCodexVideoRead {
+		// A staged upload, every tool read, and the inference turns must keep
+		// a single direct OAuth identity and the same fixed egress.
+		if a == nil || a.HasManagedOpenAIConnections() || a.AuthConnectionID != "" ||
+			a.IsSIWCEnabled() || a.IsExcelOAuth() || a.Extra["openai_excel_bps"] == true ||
+			a.Extra["openai_prism_browser"] == true || a.OpenAIRequestProxyEnabled() ||
+			a.gatewayProtocolsPending() || a.gatewayProtocolSource != nil {
+			return false
+		}
+	}
 	if a.HasManagedOpenAIConnections() && a.AuthConnectionID == "" {
 		return a.managedConnectionSupports(string(capability))
 	}
@@ -2345,6 +2394,36 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			a.Type == AccountTypeOAuth &&
 			!a.IsOpenAIPersonalAccessToken() &&
 			!a.IsOpenAIAgentIdentity()
+	case OpenAIEndpointCapabilityCodexVideoRead:
+		if a.Platform != PlatformOpenAI || a.IsShadow() {
+			return false
+		}
+		switch a.Type {
+		case AccountTypeOAuth:
+			if a.IsOpenAIPersonalAccessToken() ||
+				a.IsOpenAIAgentIdentity() ||
+				a.IsOpenAIPassthroughEnabled() ||
+				strings.TrimSpace(a.GetChatGPTAccountID()) == "" {
+				return false
+			}
+			if override := a.CodexVideoReadBridgeOverride(); override != nil && !*override {
+				return false
+			}
+		case AccountTypeAPIKey:
+			// API Key 账号的上游可能是普通 OpenAI 兼容网关而非 OAuth 桥接上游，
+			// 必须由管理员在账号级显式开启 codex_video_read_bridge=true 才参与调度，
+			// 且上游必须支持 Responses API。
+			override := a.CodexVideoReadBridgeOverride()
+			if override == nil || !*override {
+				return false
+			}
+			if !openai_compat.ShouldUseResponsesAPI(a.Extra) {
+				return false
+			}
+		default:
+			return false
+		}
+		capability = OpenAIEndpointCapabilityChatCompletions
 	case OpenAIEndpointCapabilityResponses:
 		// Responses 支持状态由 accounts.extra 的自动探测标记决定，而非
 		// credentials 能力集。已探测确认不支持 /v1/responses 的 APIKey 上游
@@ -2366,6 +2445,8 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			return false
 		}
 		capability = OpenAIEndpointCapabilityChatCompletions
+	case OpenAIEndpointCapabilityFiles:
+		return a.supportsOpenAIFiles()
 	case OpenAIEndpointCapabilityDeepseekTools:
 		// 支持状态由 accounts.extra 的探测标记 / 强制覆盖决定，未探测时按
 		// base_url host 兜底（官方支持、第三方默认不支持）。

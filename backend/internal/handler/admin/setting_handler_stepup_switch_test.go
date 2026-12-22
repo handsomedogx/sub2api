@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -146,6 +147,28 @@ func TestUpdateSettingsOmittedSecuritySwitchesKeepStoredValues(t *testing.T) {
 	require.Equal(t, "true", repo.values[service.SettingKeySessionBindingEnabled])
 }
 
+func TestUpdateSettingsAuditsOnlyExplicitTotpChanges(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingKeyTotpEnabled: "true",
+	})
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	rec := doUpdateSettings(t, h, map[string]any{"site_name": "Example"}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "true", repo.values[service.SettingKeyTotpEnabled])
+	require.Contains(t, logs.String(), `"site_name"`)
+	require.NotContains(t, logs.String(), `"totp_enabled"`)
+
+	logs.Reset()
+	rec = doUpdateSettings(t, h, map[string]any{"totp_enabled": false}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "false", repo.values[service.SettingKeyTotpEnabled])
+	require.Contains(t, logs.String(), `"totp_enabled"`)
+}
+
 // 省略字段在开关本就关闭时同样保持关闭（默认值路径）。
 func TestUpdateSettingsOmittedSecuritySwitchesKeepDisabled(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
@@ -207,4 +230,25 @@ func TestUpdateSettingsRejectsInvalidForwardedClientIPHeader(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.JSONEq(t, `["X-Existing-IP"]`, repo.values[service.SettingKeyForwardedClientIPHeaders])
+}
+
+func TestUpdateBalanceMergeSettings(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	rec := doUpdateSettings(t, h, map[string]any{"registration_enabled": true}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotContains(t, repo.values, service.SettingKeyBalanceMergeSettlementEnabled)
+	require.NotContains(t, repo.values, service.SettingKeyBalanceMergeSettlementUserIDs)
+	for _, ids := range [][]int64{nil, {-1}} {
+		rec = doUpdateSettings(t, h, map[string]any{"balance_merge_settlement_enabled": true, "balance_merge_settlement_user_ids": ids}, nil)
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.NotContains(t, repo.values, service.SettingKeyBalanceMergeSettlementEnabled)
+	}
+	rec = doUpdateSettings(t, h, map[string]any{"balance_merge_settlement_enabled": true, "balance_merge_settlement_user_ids": []int64{42, 42}}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "true", repo.values[service.SettingKeyBalanceMergeSettlementEnabled])
+	require.Equal(t, "[42]", repo.values[service.SettingKeyBalanceMergeSettlementUserIDs])
+	rec = doUpdateSettings(t, h, map[string]any{"balance_merge_settlement_user_ids": []int64{}}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "true", repo.values[service.SettingKeyBalanceMergeSettlementEnabled])
+	require.Equal(t, "[]", repo.values[service.SettingKeyBalanceMergeSettlementUserIDs])
 }

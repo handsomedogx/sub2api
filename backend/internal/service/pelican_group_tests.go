@@ -72,6 +72,7 @@ type PelicanGroupTestAttempt struct {
 // PelicanGroupTestResult is one sample. AccountID is the account that gave the final
 // answer (0 when the scheduler found none); only admins see it.
 type PelicanGroupTestResult struct {
+	maxTokens      int                       // Captured from the selected route for the gallery snapshot only.
 	ID             int64                     `json:"id"`
 	PlanID         int64                     `json:"plan_id"`
 	GroupID        int64                     `json:"group_id"`
@@ -146,6 +147,7 @@ type pelicanGroupTestGroups interface {
 
 type PelicanGroupTestService struct {
 	repo       PelicanGroupTestRepository
+	testSvc    *AccountTestService
 	groups     pelicanGroupTestGroups
 	router     pelicanGroupRouter
 	runAccount func(ctx context.Context, accountID int64, model string, cfg *PelicanTestConfig) (*ScheduledTestResult, error)
@@ -172,6 +174,7 @@ func NewPelicanGroupTestService(
 	}
 	return &PelicanGroupTestService{
 		repo:       repo,
+		testSvc:    accountTest,
 		groups:     groupRepo,
 		router:     &gatewayPelicanGroupRouter{gateway: gateway, openai: openai, concurrency: concurrency, slotWait: pelicanGroupTestSlotWait},
 		runAccount: accountTest.RunPelicanBackground,
@@ -295,6 +298,10 @@ func (s *PelicanGroupTestService) RunNow(ctx context.Context, id int64) error {
 		return ErrPelicanGroupTestModelRequired
 	}
 	now := s.now()
+	bank, err := s.testSvc.pelicanBankForPlan(ctx, plan.PelicanConfig, time.Time{})
+	if err != nil {
+		return err
+	}
 	until := now.Add(pelicanGroupTestLease).Truncate(time.Microsecond)
 	claimed, err := s.repo.Claim(ctx, plan, now, until, nil)
 	if err != nil {
@@ -303,7 +310,7 @@ func (s *PelicanGroupTestService) RunNow(ctx context.Context, id int64) error {
 	if !claimed {
 		return ErrPelicanGroupTestPlanRunning
 	}
-	plan.PelicanConfig = freezePelicanQuestion(plan.PelicanConfig, "manual-group:"+now.UTC().Format(time.RFC3339Nano), nil)
+	plan.PelicanConfig = bank.freeze(plan.PelicanConfig, "manual-group:"+now.UTC().Format(time.RFC3339Nano), nil)
 	s.runs.Add(1)
 	go func() {
 		defer s.runs.Done()
@@ -355,6 +362,11 @@ func (s *PelicanGroupTestService) runScheduled(ctx context.Context, plan *Pelica
 	if plan.NextRunAt != nil {
 		roundTime = *plan.NextRunAt
 	}
+	bank, err := s.testSvc.pelicanBankForPlan(ctx, plan.PelicanConfig, roundTime)
+	if err != nil {
+		logger.LegacyPrintf("service.pelican_group_test", "plan=%d question bank unavailable: %v", plan.ID, err)
+		return
+	}
 	// The persisted lease keeps ticks and server replicas from running a plan twice and
 	// expires by itself after a crash.
 	until := now.Add(pelicanGroupTestLease).Truncate(time.Microsecond)
@@ -365,7 +377,7 @@ func (s *PelicanGroupTestService) runScheduled(ctx context.Context, plan *Pelica
 	if err != nil || !claimed {
 		return
 	}
-	plan.PelicanConfig = freezePelicanQuestion(plan.PelicanConfig, "scheduled:"+roundTime.UTC().Format(time.RFC3339Nano), nil)
+	plan.PelicanConfig = bank.freeze(plan.PelicanConfig, "scheduled:"+roundTime.UTC().Format(time.RFC3339Nano), nil)
 	s.execute(plan, until)
 }
 
@@ -496,6 +508,9 @@ func (s *PelicanGroupTestService) runSample(ctx context.Context, plan *PelicanGr
 		}
 		if ctx.Err() != nil || !pelicanGroupTestRetryable(sample) || len(attempts)+1 >= PelicanGroupTestMaxAttempts {
 			result = s.newResult(plan, started, s.now(), sample.ErrorMessage)
+			if route.account.IsAnthropic() {
+				result.maxTokens = pelicanClaudeMaxTokens
+			}
 			result.Status = sample.Status
 			result.ResponseText = sample.ResponseText
 			if len(attempts) == 0 {

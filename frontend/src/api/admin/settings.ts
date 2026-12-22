@@ -11,6 +11,7 @@ import type {
   CustomEndpoint,
   CustomMenuItem,
   LoginAgreementDocument,
+  ModelPlazaMode,
   NotifyEmailEntry,
 } from "@/types";
 import type { RechargeBonusTier } from "@/utils/rechargeBonus";
@@ -655,6 +656,7 @@ export interface SystemSettings {
   grok_default_base_url_mode: string;
   grok_video_source_url_enabled: boolean;
   openai_409_omit_encrypted_history_enabled: boolean;
+  openai_same_user_continuation_enabled: boolean;
   openai_400_omit_encrypted_history_enabled: boolean;
 
   // Per-platform account auto-pause thresholds (100 = disabled)
@@ -671,6 +673,8 @@ export interface SystemSettings {
   ops_metrics_interval_seconds: number;
 
   // Claude Code version check
+  balance_merge_settlement_enabled: boolean;
+  balance_merge_settlement_user_ids: number[];
   min_claude_code_version: string;
   max_claude_code_version: string;
 
@@ -718,6 +722,8 @@ export interface SystemSettings {
   web_search_emulation_enabled?: boolean;
 
   // Payment configuration
+  catfk_enabled?: boolean;
+  catfk_shop_url?: string;
   payment_enabled: boolean;
   risk_control_enabled: boolean;
 
@@ -811,9 +817,13 @@ export interface SystemSettings {
   subscription_enabled: boolean;
   api_key_multi_group_enabled?: boolean;
   api_key_group_quality_routing_enabled?: boolean;
+  public_transit_enabled: boolean;
+  public_transit_page_enabled: boolean;
 
   // Model Plaza feature switches + description
   model_plaza_enabled: boolean;
+  model_plaza_mode?: ModelPlazaMode;
+  model_plaza_performance_enabled?: boolean;
   model_plaza_require_auth: boolean;
   model_plaza_description: string;
   model_plaza_usd_to_cny_rate?: number;
@@ -1062,6 +1072,7 @@ export interface UpdateSettingsRequest {
   grok_default_base_url_mode?: string;
   grok_video_source_url_enabled?: boolean;
   openai_409_omit_encrypted_history_enabled?: boolean;
+  openai_same_user_continuation_enabled?: boolean;
   openai_400_omit_encrypted_history_enabled?: boolean;
   account_scheduling_thresholds?: AccountSchedulingThresholdsMap;
   enable_identity_patch?: boolean;
@@ -1070,6 +1081,8 @@ export interface UpdateSettingsRequest {
   ops_realtime_monitoring_enabled?: boolean;
   ops_query_mode_default?: "auto" | "raw" | "preagg" | string;
   ops_metrics_interval_seconds?: number;
+  balance_merge_settlement_enabled?: boolean;
+  balance_merge_settlement_user_ids?: number[];
   min_claude_code_version?: string;
   max_claude_code_version?: string;
   allow_ungrouped_key_scheduling?: boolean;
@@ -1108,6 +1121,8 @@ export interface UpdateSettingsRequest {
   codex_cli_only_allow_app_server_clients?: boolean;
   codex_cli_only_engine_fingerprint_signals?: string;
   // Payment configuration
+  catfk_enabled?: boolean;
+  catfk_shop_url?: string;
   payment_enabled?: boolean;
   risk_control_enabled?: boolean;
 
@@ -1187,9 +1202,13 @@ export interface UpdateSettingsRequest {
   subscription_enabled?: boolean;
   api_key_multi_group_enabled?: boolean;
   api_key_group_quality_routing_enabled?: boolean;
+  public_transit_enabled?: boolean;
+  public_transit_page_enabled?: boolean;
 
   // Model Plaza feature switches + description
   model_plaza_enabled?: boolean;
+  model_plaza_mode?: ModelPlazaMode;
+  model_plaza_performance_enabled?: boolean;
   model_plaza_require_auth?: boolean;
   model_plaza_description?: string;
   model_plaza_usd_to_cny_rate?: number;
@@ -1695,6 +1714,8 @@ export interface OpenAIFastPolicySettings {
  * Beta policy rule interface
  */
 export interface BetaPolicyRule {
+  allow_account_ids?: number[];
+  allow_group_ids?: number[];
   beta_token: string;
   action: "pass" | "filter" | "block";
   scope: "all" | "oauth" | "apikey" | "bedrock";
@@ -1740,7 +1761,7 @@ export async function updateBetaPolicySettings(
 // --- Web Search Emulation Config ---
 
 export interface WebSearchProviderConfig {
-  type: "brave" | "tavily" | "deepseek" | "exa";
+  type: "brave" | "tavily" | "deepseek" | "exa" | "searchapi";
   api_key: string;
   api_key_configured: boolean;
   quota_limit: number | null;

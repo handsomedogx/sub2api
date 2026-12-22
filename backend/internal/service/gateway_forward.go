@@ -169,6 +169,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if err := rejectGeminiAccountOnAnthropicChain(account); err != nil {
 		return nil, err
 	}
+	s.BindAnthropicRefusalSession(ctx, c, parsed.Body.Bytes())
 	if account.IsAnthropicPayloadPassthroughEnabled() {
 		// Authentication, group admission and moderation above still apply. Body
 		// preparation, model aliases and emulation belong only to compatibility mode.
@@ -505,9 +506,19 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		}
 	}
 
-	// Claude requests retain downstream cancellation, including header waits and retries.
-	// Detached billing tasks still persist any usage observed before disconnect.
-	// 重试循环
+	// Keep admission, retries and native streams attached to the client. Only an
+	// already-dispatched non-stream POST may drain under the billing policy.
+	send := func(req *http.Request) (*http.Response, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !reqStream && NonStreamDisconnectDrainFromContext(ctx) != nil {
+			upstreamCtx, release := detachStreamUpstreamContext(req.Context(), false)
+			defer release()
+			req = req.WithContext(upstreamCtx)
+		}
+		return s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, tlsProfile)
+	}
 	var resp *http.Response
 	var recoveryRequest *http.Request
 	lastWireBody := body
@@ -524,7 +535,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		recoveryRequest = upstreamReq
 
 		// 发送请求
-		resp, err = s.httpUpstream.DoWithTLS(upstreamReq, proxyURL, account.ID, account.Concurrency, tlsProfile)
+		resp, err = send(upstreamReq)
 		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 		if err != nil {
 			if resp != nil && resp.Body != nil {
@@ -534,11 +545,19 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 				UpstreamURL: safeUpstreamURL(upstreamReq.URL.String()),
 			})
 		}
+		if resp.StatusCode >= http.StatusBadRequest && ctx.Err() != nil && !reqStream {
+			_ = resp.Body.Close()
+			SetOpsUpstreamError(c, resp.StatusCode, "", "")
+			return nil, ctx.Err()
+		}
 		if isAnthropicRequestTooLarge(account, resp) {
 			return handleAnthropicRequestTooLarge(c, resp)
 		}
 		if s.interceptAnthropicContextRejection(c, account, resp) {
 			return nil, errGatewayContextRejection
+		}
+		if s.interceptAnthropicRefusalSessionBlocked(ctx, c, account, resp, body) {
+			return nil, ErrAnthropicRefusalSessionBlocked
 		}
 
 		if resp.StatusCode == http.StatusUnauthorized && !retriedRotatedToken &&
@@ -608,7 +627,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 					filteredBody := FilterThinkingBlocksForRetry(body, reqModel)
 					retryReq, retryWireBody, buildErr := s.buildUpstreamRequest(ctx, c, account, filteredBody, token, tokenType, reqModel, reqStream, shouldMimicClaudeCode)
 					if buildErr == nil {
-						retryResp, retryErr := s.httpUpstream.DoWithTLS(retryReq, proxyURL, account.ID, account.Concurrency, tlsProfile)
+						retryResp, retryErr := send(retryReq)
 						s.rateLimitService.observeQualityResponse(retryReq.Context(), account, retryResp, retryErr)
 						if retryErr == nil {
 							if isAnthropicRequestTooLarge(account, retryResp) {
@@ -654,7 +673,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 									filteredBody2 := FilterSignatureSensitiveBlocksForRetry(body, reqModel)
 									retryReq2, retryWireBody2, buildErr2 := s.buildUpstreamRequest(ctx, c, account, filteredBody2, token, tokenType, reqModel, reqStream, shouldMimicClaudeCode)
 									if buildErr2 == nil {
-										retryResp2, retryErr2 := s.httpUpstream.DoWithTLS(retryReq2, proxyURL, account.ID, account.Concurrency, tlsProfile)
+										retryResp2, retryErr2 := send(retryReq2)
 										s.rateLimitService.observeQualityResponse(retryReq2.Context(), account, retryResp2, retryErr2)
 										if retryErr2 == nil {
 											if retryResp2.StatusCode < 400 {
@@ -737,7 +756,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 						logger.LegacyPrintf("service.gateway", "Account %d: detected budget_tokens constraint error, retrying with rectified budget (budget_tokens=%d, max_tokens=%d)", account.ID, BudgetRectifyBudgetTokens, BudgetRectifyMaxTokens)
 						budgetRetryReq, budgetWireBody, buildErr := s.buildUpstreamRequest(ctx, c, account, rectifiedBody, token, tokenType, reqModel, reqStream, shouldMimicClaudeCode)
 						if buildErr == nil {
-							budgetRetryResp, retryErr := s.httpUpstream.DoWithTLS(budgetRetryReq, proxyURL, account.ID, account.Concurrency, tlsProfile)
+							budgetRetryResp, retryErr := send(budgetRetryReq)
 							s.rateLimitService.observeQualityResponse(budgetRetryReq.Context(), account, budgetRetryResp, retryErr)
 							if retryErr == nil {
 								if budgetRetryResp.StatusCode < 400 {
@@ -835,6 +854,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if s.interceptAnthropicContextRejection(c, account, resp) {
 		return nil, errGatewayContextRejection
 	}
+	if s.interceptAnthropicRefusalSessionBlocked(ctx, c, account, resp, body) {
+		return nil, ErrAnthropicRefusalSessionBlocked
+	}
 	if resp == nil || resp.Body == nil {
 		return nil, errors.New("upstream request failed: empty response")
 	}
@@ -915,8 +937,10 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		}
 	}
 	if resp.StatusCode >= 400 {
-		// 可选：对部分 400 触发 failover（默认关闭以保持语义）
-		if resp.StatusCode == 400 && s.cfg != nil && s.cfg.Gateway.FailoverOn400 {
+		// 对部分 400 触发 failover：兼容性类 400 由 gateway.failover_on_400
+		// 开关控制（默认关闭以保持语义）；但上游号池无可用账号
+		// （"No available accounts"）是明确的账号级故障，无条件换号。
+		if resp.StatusCode == 400 {
 			respBody, readErr := s.readUpstreamErrorBody(resp)
 			if readErr != nil {
 				// ReadAll failed, fall back to normal error handling without consuming the stream
@@ -925,7 +949,10 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			_ = resp.Body.Close()
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
-			if s.shouldFailoverOn400(respBody) {
+			if isNoAvailableAccountsBody(respBody) || (s.cfg != nil && s.cfg.Gateway.FailoverOn400 && func() bool {
+				hit, _, _ := DetectClaudeSafeguardError(resp.StatusCode, respBody)
+				return !hit && s.shouldFailoverOn400(respBody)
+			}()) {
 				upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
 				upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
 				upstreamDetail := ""
@@ -949,7 +976,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 					Detail:             upstreamDetail,
 				})
 
-				if s.cfg.Gateway.LogUpstreamErrorBody {
+				if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
 					logger.LegacyPrintf("service.gateway",
 						"Account %d: 400 error, attempting failover: %s",
 						account.ID,
@@ -995,6 +1022,23 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		if err != nil {
 			var sseErr *sseStreamErrorEventError
 			if errors.As(err, &sseErr) {
+				var partialUsage *ClaudeUsage
+				if streamResult != nil {
+					partialUsage = streamResult.usage
+				}
+				markedSafeguard := MarkClaudeSafeguardError(c, claudeAccountPlatform(account), http.StatusOK, []byte(sseErr.RawData), partialUsage)
+				if markedSafeguard {
+					message := "Request blocked by upstream safeguards"
+					if mark := GetOpsCyberPolicy(c); mark != nil && mark.Message != "" {
+						message = mark.Message
+					}
+					setOpsUpstreamError(c, http.StatusBadRequest, message, truncateString(sseErr.RawData, 2048))
+					if c.Writer.Size() == writerSizeBeforeStream {
+						MarkResponseCommitted(c)
+						writeGatewayErrorResponse(c, http.StatusBadRequest, "invalid_request_error", message)
+					}
+					return partialStreamUsageResult(c, resp, streamResult, originalModel, mappedModel, startTime, err), fmt.Errorf("claude safeguard: %s", message)
+				}
 				if isAnthropicStructuredSafetyRejection([]byte(sseErr.RawData)) {
 					// A safety rejection is terminal even on the first attempt and
 					// when notifying the client failed. Do not apply account policy.
@@ -1020,6 +1064,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			return nil, err
 		}
 		usage = streamResult.usage
+		if usage != nil {
+			UpdateOpsCyberPolicyUsage(c, usage.InputTokens+usage.CacheCreationInputTokens+usage.CacheReadInputTokens, usage.OutputTokens)
+		}
 		firstTokenMs = streamResult.firstTokenMs
 		clientDisconnect = streamResult.clientDisconnect
 	} else {

@@ -196,6 +196,23 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		}
 
 		account := selection.Account
+		// Re-read configuration: scheduler snapshots can predate a pool binding.
+		poolAccount := account
+		if s.concurrencyService != nil && s.concurrencyService.upstreamPoolAccounts != nil {
+			fresh, readErr := s.concurrencyService.upstreamPoolAccounts.GetUpstreamPoolAccount(ctx, account.ID)
+			if readErr != nil || fresh == nil {
+				selection.ReleaseFunc()
+				releaseJoint()
+				return nil, fmt.Errorf("%w: cannot verify shared pool configuration", ErrLiveUnavailable)
+			}
+			poolAccount = fresh
+		}
+		// Live handoff does not retain the ordinary shared pool reservation.
+		if poolAccount.getExtraInt("upstream_pool_id") != 0 || poolAccount.getExtraInt("upstream_pool_concurrency") != 0 {
+			selection.ReleaseFunc()
+			releaseJoint()
+			return nil, fmt.Errorf("%w: Live is unavailable for shared upstream pools", ErrLiveUnavailable)
+		}
 		if modErr := checkAccountModerationHook(ctx, account.ID); modErr != nil {
 			if selection.ReleaseFunc != nil {
 				selection.ReleaseFunc()
@@ -710,7 +727,7 @@ func (s *OpenAIGatewayService) dialLiveSideband(ctx context.Context, record *Liv
 	if err != nil {
 		return nil, err
 	}
-	if account == nil || !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityLive) {
+	if account == nil || !accountAllowedByAPIKeyGroup(ctx, account) || !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityLive) {
 		return nil, ErrLiveUnavailable
 	}
 	headers, err := s.liveSidebandHeaders(ctx, account, record)
@@ -746,7 +763,8 @@ func (s *OpenAIGatewayService) GetLiveCallForIdentity(
 	if record.CallID != callID ||
 		record.APIKeyID != identity.APIKeyID ||
 		record.UserID != identity.UserID ||
-		record.GroupID != liveGroupID(identity.GroupID) {
+		record.GroupID != liveGroupID(identity.GroupID) ||
+		!apiKeyAllowsAccountID(ctx, record.AccountID) {
 		return nil, ErrLiveIdentityMismatch
 	}
 	if record.Controller == LiveControllerClosed {
